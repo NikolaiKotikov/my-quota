@@ -5039,10 +5039,6 @@ export function CursorUsageCard({ account, busy, pinned, dashboardMode = false, 
   const badge = useMemo(() => getCursorPlanBadge(account.membershipType), [account.membershipType]);
   const resetText = useMemo(() => formatCursorResetDate(account.billingCycleEnd), [account.billingCycleEnd]);
 
-  const planUsed = account.planUsed ?? 0;
-  const planLimit = account.planLimit ?? 0;
-  const totalUsageText = `$${planUsed.toFixed(2)} / $${planLimit.toFixed(2)}`;
-
   const totalPercent = account.totalPercent ?? 0;
   const autoPercent = account.autoPercent ?? 0;
   const apiPercent = account.apiPercent ?? 0;
@@ -5088,7 +5084,7 @@ export function CursorUsageCard({ account, busy, pinned, dashboardMode = false, 
       </div>
 
       <div className="usage-card__rows">
-        <UsageMetric label="Total Usage" usedPercent={totalPercent} meta={[totalUsageText, resetText]} />
+        <UsageMetric label="Total Usage" usedPercent={totalPercent} meta={[resetText]} />
         <UsageMetric label="Auto + Composer" usedPercent={autoPercent} />
         <UsageMetric label="API Usage" usedPercent={apiPercent} />
         <UsageMetric
