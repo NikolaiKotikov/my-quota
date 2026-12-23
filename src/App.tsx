@@ -18,6 +18,7 @@ import {
   Grid2X2,
   KeyRound,
   LockKeyhole,
+  Menu,
   Palette,
   Pin,
   PinOff,
@@ -162,6 +163,9 @@ const OPENCODE_ICON = '/brand-icons/opencode.svg';
 const DASHBOARD_VIEW_MODE_KEY = 'quota.dashboardViewMode';
 const ACCOUNT_PAGES_VIEW_MODE_KEY = 'quota.accountPagesViewMode';
 const THEME_MODE_KEY = 'quota.themeMode';
+const SIDEBAR_COLLAPSED_KEY = 'quota.sidebarCollapsed';
+const SIDEBAR_NARROW_MAX_WIDTH = 1040;
+const SIDEBAR_NARROW_QUERY = `(max-width: ${SIDEBAR_NARROW_MAX_WIDTH}px)`;
 const PROVIDER_ORDER_KEY = 'quota.providerOrder';
 const PINNED_ACCOUNTS_KEY = 'quota.pinnedAccounts';
 const HIDDEN_PROVIDERS_KEY = 'quota.hiddenProviders';
@@ -375,6 +379,26 @@ function storeNotificationThreshold(value: number) {
   }
 }
 
+function readStoredSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function storeSidebarCollapsed(value: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(value));
+  } catch {
+    // Preference persistence is best-effort so private browsing/storage errors do not break the UI.
+  }
+}
+
+function readNarrowSidebarViewport() {
+  return window.matchMedia(SIDEBAR_NARROW_QUERY).matches;
+}
+
 interface QuotaMetric {
   key: string;
   accountLabel: string;
@@ -511,6 +535,10 @@ function getVisibleAccounts<T extends { id: string }>(accounts: T[], pinnedAccou
 export function App() {
   const [view, setView] = useState<AppView>('dashboard');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
+  const [sidebarPreferenceCollapsed, setSidebarPreferenceCollapsed] = useState(() => readStoredSidebarCollapsed());
+  const [narrowSidebarViewport, setNarrowSidebarViewport] = useState(() => readNarrowSidebarViewport());
+  const [narrowSidebarExpanded, setNarrowSidebarExpanded] = useState(false);
+  const sidebarCollapsed = narrowSidebarViewport ? !narrowSidebarExpanded : sidebarPreferenceCollapsed;
   const [usageDisplayMode, setUsageDisplayMode] = useState<UsageDisplayMode>(() => readStoredUsageDisplayMode());
   const [dashboardViewMode, setDashboardViewMode] = useState<ViewMode>(() => readStoredViewMode(DASHBOARD_VIEW_MODE_KEY));
   const [accountPagesViewMode, setAccountPagesViewMode] = useState<ViewMode>(() => readStoredViewMode(ACCOUNT_PAGES_VIEW_MODE_KEY));
@@ -637,6 +665,24 @@ export function App() {
     // so we don't fire alerts on the first data load after startup.
     const timer = setTimeout(() => { notificationCheckActiveRef.current = true; }, 3000);
     return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    storeSidebarCollapsed(sidebarPreferenceCollapsed);
+  }, [sidebarPreferenceCollapsed]);
+
+  useEffect(() => {
+    const media = window.matchMedia(SIDEBAR_NARROW_QUERY);
+    const onChange = () => {
+      setNarrowSidebarViewport(media.matches);
+      if (media.matches) {
+        setNarrowSidebarExpanded(false);
+      }
+    };
+
+    onChange();
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
   }, []);
 
   useEffect(() => {
@@ -1704,14 +1750,29 @@ export function App() {
 
   return (
     <UsageDisplayContext.Provider value={usageDisplayMode}>
-      <main className="app-shell">
-        <aside className="sidebar" aria-label="Quota navigation">
-          <div className="brand">
-            <img src="/icon.png" alt="" className="brand__icon" />
-            <div>
-              <span className="brand__name">Quota</span>
-              <span className="brand__meta">Track AI usage</span>
-            </div>
+      <main className={`app-shell ${sidebarCollapsed ? 'app-shell--sidebar-collapsed' : ''}`}>
+        <aside
+          className={`sidebar ${sidebarCollapsed ? 'sidebar--collapsed' : ''}`}
+          aria-label="Quota navigation"
+        >
+          <div className="sidebar-header">
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={() => {
+                if (narrowSidebarViewport) {
+                  setNarrowSidebarExpanded((expanded) => !expanded);
+                  return;
+                }
+                setSidebarPreferenceCollapsed((collapsed) => !collapsed);
+              }}
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <Menu size={17} />
+            </button>
+            <span className="sidebar-title">Quota</span>
           </div>
 
           <nav className="nav-list" aria-label="Main sections">
@@ -1719,28 +1780,33 @@ export function App() {
               type="button"
               className={`nav-list__item ${view === 'dashboard' ? 'nav-list__item--active' : ''}`}
               onClick={() => setView('dashboard')}
+              aria-label="Dashboard"
+              title={sidebarCollapsed ? 'Dashboard' : undefined}
             >
               <Grid2X2 size={17} />
-              Dashboard
+              <span className="nav-list__label">Dashboard</span>
             </button>
             <button
               type="button"
               className={`nav-list__item ${view === 'integrations' ? 'nav-list__item--active' : ''}`}
               onClick={() => setView('integrations')}
+              aria-label="Integrations"
+              title={sidebarCollapsed ? 'Integrations' : undefined}
             >
               <Plus size={17} />
-              Integrations
+              <span className="nav-list__label">Integrations</span>
             </button>
             <button
               type="button"
               className={`nav-list__item ${view === 'settings' ? 'nav-list__item--active' : ''}`}
               onClick={() => setView('settings')}
+              aria-label="Settings"
+              title={sidebarCollapsed ? 'Settings' : undefined}
             >
               <Settings size={17} />
-              Settings
+              <span className="nav-list__label">Settings</span>
             </button>
           </nav>
-
         </aside>
 
         <section className="content">

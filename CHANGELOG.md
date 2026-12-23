@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+### 🖥️ Desktop app
+
+- The sidebar can collapse to an icon rail, so Dashboard, Integrations, and Settings stay reachable without taking a wide column. The choice is remembered between launches. The menu stays on the left at every window width, and it collapses automatically when the window is 1040px wide or narrower. The header shows a menu button and the Quota name when expanded, and only the menu button when collapsed. A divider sits under that header, and the menu button lines up with the nav icons in both expanded and collapsed states.
+
 ### 🌐 Website
 
 - Added `website/`, a homepage and docs site built with Astro and Starlight. It covers the desktop app, the VS Code extension, `quota-cli`, and the Herdr plugin, with screenshots, install steps, and direct download links for each release.
