@@ -78,6 +78,8 @@ npm install
 npm run tauri dev
 ```
 
+On this Ubuntu machine, install and update the desktop app from a locally built `.deb`. The steps are in [LOCAL_INSTALL.md](./LOCAL_INSTALL.md).
+
 ## VS Code Extension
 
 The Quota VSIX is located in `quota-vscode/`. It is a separate TypeScript extension package with a small status bar button, optional configured quota percentages, and a compact webview panel for enabled providers. See the VSIX [README.md](https://github.com/pinkpixel-dev/quota/blob/main/quota-vscode/README.md) for details.

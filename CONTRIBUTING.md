@@ -9,6 +9,8 @@
 
 ## Local Setup
 
+For a local `.deb` install on this Ubuntu machine, including rebuilds after code changes, see [LOCAL_INSTALL.md](./LOCAL_INSTALL.md).
+
 ```bash
 npm install
 npm run dev
