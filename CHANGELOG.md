@@ -7,6 +7,7 @@ All notable changes to this project will be documented here.
 ### 🖥️ Desktop app
 
 - The sidebar can collapse to an icon rail, so Dashboard, Integrations, and Settings stay reachable without taking a wide column. The choice is remembered between launches. The menu stays on the left at every window width, and it collapses automatically when the window is 1040px wide or narrower. The header shows a menu button and the Quota name when expanded, and only the menu button when collapsed. A divider sits under that header, and the menu button lines up with the nav icons in both expanded and collapsed states.
+- Each provider card on the dashboard can collapse to its header. A chevron on the right of the header points up when the card is open and down when it is collapsed. The collapsed cards are remembered between launches.
 
 ### 🌐 Website
 

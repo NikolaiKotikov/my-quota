@@ -370,6 +370,32 @@ code {
   padding: 12px 14px;
 }
 
+.provider-section--collapsed .provider-section__header {
+  border-bottom: 0;
+}
+
+.provider-section__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-section__toggle {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.provider-section__toggle svg {
+  transition: transform 160ms ease;
+}
+
+.provider-section:not(.provider-section--collapsed) .provider-section__toggle svg {
+  transform: rotate(180deg);
+}
+
 .provider-section h2 {
   display: flex;
   align-items: center;
@@ -1405,6 +1431,11 @@ code {
   .provider-section__header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .provider-section__actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .settings-row,

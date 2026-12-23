@@ -9,6 +9,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  ChevronDown,
   Database,
   Download,
   Eye,
@@ -169,6 +170,7 @@ const SIDEBAR_NARROW_QUERY = `(max-width: ${SIDEBAR_NARROW_MAX_WIDTH}px)`;
 const PROVIDER_ORDER_KEY = 'quota.providerOrder';
 const PINNED_ACCOUNTS_KEY = 'quota.pinnedAccounts';
 const HIDDEN_PROVIDERS_KEY = 'quota.hiddenProviders';
+const COLLAPSED_PROVIDERS_KEY = 'quota.collapsedProviders';
 const AUTO_REFRESH_ENABLED_KEY = 'quota.autoRefreshEnabled';
 const AUTO_REFRESH_INTERVAL_SECONDS_KEY = 'quota.autoRefreshIntervalSeconds';
 const DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS = 120;
@@ -298,6 +300,24 @@ function readStoredHiddenProviders(): Set<ProviderKey> {
 function storeHiddenProviders(value: Set<ProviderKey>) {
   try {
     window.localStorage.setItem(HIDDEN_PROVIDERS_KEY, JSON.stringify([...value]));
+  } catch {
+    // best-effort
+  }
+}
+
+function readStoredCollapsedProviders(): Set<ProviderKey> {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(COLLAPSED_PROVIDERS_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(stored)) return new Set();
+    return new Set(stored.filter((item): item is ProviderKey => DEFAULT_PROVIDER_ORDER.includes(item as ProviderKey)));
+  } catch {
+    return new Set();
+  }
+}
+
+function storeCollapsedProviders(value: Set<ProviderKey>) {
+  try {
+    window.localStorage.setItem(COLLAPSED_PROVIDERS_KEY, JSON.stringify([...value]));
   } catch {
     // best-effort
   }
@@ -2473,6 +2493,80 @@ function ProviderOrderControl({ providerOrder, hiddenProviders, onMoveProvider, 
   );
 }
 
+interface ProviderSectionProps {
+  titleId: string;
+  iconSrc: string;
+  title: string;
+  order: number;
+  collapsed: boolean;
+  refreshDisabled: boolean;
+  onToggleCollapsed: () => void;
+  onRefresh: () => void;
+  onViewAllAccounts: () => void;
+  children: ReactNode;
+}
+
+function ProviderSection({
+  titleId,
+  iconSrc,
+  title,
+  order,
+  collapsed,
+  refreshDisabled,
+  onToggleCollapsed,
+  onRefresh,
+  onViewAllAccounts,
+  children,
+}: ProviderSectionProps) {
+  const bodyId = `${titleId}-body`;
+
+  return (
+    <section
+      className={`provider-section${collapsed ? ' provider-section--collapsed' : ''}`}
+      aria-labelledby={titleId}
+      style={{ order }}
+    >
+      <div className="provider-section__header">
+        <div>
+          <span className="provider-section__eyebrow">Connected provider</span>
+          <h2 id={titleId}>
+            <BrandIcon src={iconSrc} alt="" size="small" />
+            {title}
+          </h2>
+        </div>
+        <div className="provider-section__actions">
+          <div className="button-row">
+            <button type="button" onClick={onRefresh} disabled={refreshDisabled}>
+              <RefreshCcw size={15} />
+              Refresh
+            </button>
+            <button type="button" onClick={onViewAllAccounts}>
+              <Users size={15} />
+              View all accounts
+            </button>
+          </div>
+          <button
+            type="button"
+            className="provider-section__toggle"
+            onClick={onToggleCollapsed}
+            aria-expanded={!collapsed}
+            aria-controls={bodyId}
+            aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
+            title={collapsed ? 'Expand' : 'Collapse'}
+          >
+            <ChevronDown size={16} />
+          </button>
+        </div>
+      </div>
+      {collapsed ? null : (
+        <div id={bodyId} className="dashboard-grid">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 interface DashboardViewProps {
   viewMode: ViewMode;
   providerOrder: ProviderKey[];
@@ -2614,6 +2708,7 @@ function DashboardView({
   const visibleCursorAccounts = getVisibleAccounts(cursorAccounts, pinnedAccounts);
   const visibleGrokAccounts = getVisibleAccounts(grokAccounts, pinnedAccounts);
   const visibleOpenCodeGoAccounts = getVisibleAccounts(openCodeGoAccounts, pinnedAccounts);
+  const [collapsedProviders, setCollapsedProviders] = useState<Set<ProviderKey>>(() => readStoredCollapsedProviders());
   const hasAccounts =
     copilotAccounts.length > 0 ||
     codexAccounts.length > 0 ||
@@ -2623,6 +2718,19 @@ function DashboardView({
     cursorAccounts.length > 0 ||
     grokAccounts.length > 0 ||
     openCodeGoAccounts.length > 0;
+
+  useEffect(() => {
+    storeCollapsedProviders(collapsedProviders);
+  }, [collapsedProviders]);
+
+  function toggleCollapsedProvider(provider: ProviderKey) {
+    setCollapsedProviders((prev) => {
+      const next = new Set(prev);
+      if (next.has(provider)) next.delete(provider);
+      else next.add(provider);
+      return next;
+    });
+  }
 
   return (
     <div className={`page-stack dashboard-view dashboard-view--${viewMode}`}>
@@ -2687,349 +2795,221 @@ function DashboardView({
       ) : (
         <div className="dashboard-providers">
           {copilotAccounts.length > 0 && !hiddenProviders.has('githubCopilot') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="github-copilot-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'githubCopilot') }}
+            <ProviderSection
+              titleId="github-copilot-section-title"
+              iconSrc={GITHUB_COPILOT_ICON}
+              title="GitHub Copilot"
+              order={getProviderOrderIndex(providerOrder, 'githubCopilot')}
+              collapsed={collapsedProviders.has('githubCopilot')}
+              refreshDisabled={copilotBusy || copilotAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('githubCopilot')}
+              onRefresh={onRefreshAllCopilot}
+              onViewAllAccounts={onOpenCopilotAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="github-copilot-section-title">
-                    <BrandIcon src={GITHUB_COPILOT_ICON} alt="" size="small" />
-                    GitHub Copilot
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllCopilot} disabled={copilotBusy || copilotAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenCopilotAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleCopilotAccounts.map((account) => (
-                  <CopilotUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={copilotBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshCopilotAccount(account.id)}
-                    onRemove={() => onRemoveCopilotAccount(account.id)}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleCopilotAccounts.map((account) => (
+                <CopilotUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={copilotBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshCopilotAccount(account.id)}
+                  onRemove={() => onRemoveCopilotAccount(account.id)}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {codexAccounts.length > 0 && !hiddenProviders.has('codex') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="codex-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'codex') }}
+            <ProviderSection
+              titleId="codex-section-title"
+              iconSrc={CODEX_ICON}
+              title="Codex"
+              order={getProviderOrderIndex(providerOrder, 'codex')}
+              collapsed={collapsedProviders.has('codex')}
+              refreshDisabled={codexBusy || codexAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('codex')}
+              onRefresh={onRefreshAllCodex}
+              onViewAllAccounts={onOpenCodexAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="codex-section-title">
-                    <BrandIcon src={CODEX_ICON} alt="" size="small" />
-                    Codex
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllCodex} disabled={codexBusy || codexAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenCodexAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleCodexAccounts.map((account) => (
-                  <CodexUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={codexBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshCodexAccount(account.id)}
-                    onRemove={() => onRemoveCodexAccount(account.id)}
-                    onReauthenticate={onReauthenticateCodex}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleCodexAccounts.map((account) => (
+                <CodexUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={codexBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshCodexAccount(account.id)}
+                  onRemove={() => onRemoveCodexAccount(account.id)}
+                  onReauthenticate={onReauthenticateCodex}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {antigravityAccounts.length > 0 && !hiddenProviders.has('antigravity') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="antigravity-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'antigravity') }}
+            <ProviderSection
+              titleId="antigravity-section-title"
+              iconSrc={ANTIGRAVITY_ICON}
+              title="Antigravity"
+              order={getProviderOrderIndex(providerOrder, 'antigravity')}
+              collapsed={collapsedProviders.has('antigravity')}
+              refreshDisabled={antigravityBusy || antigravityAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('antigravity')}
+              onRefresh={onRefreshAllAntigravity}
+              onViewAllAccounts={onOpenAntigravityAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="antigravity-section-title">
-                    <BrandIcon src={ANTIGRAVITY_ICON} alt="" size="small" />
-                    Antigravity
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllAntigravity} disabled={antigravityBusy || antigravityAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenAntigravityAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleAntigravityAccounts.map((account) => (
-                  <AntigravityUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={antigravityBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshAntigravityAccount(account.id)}
-                    onRemove={() => onRemoveAntigravityAccount(account.id)}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleAntigravityAccounts.map((account) => (
+                <AntigravityUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={antigravityBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshAntigravityAccount(account.id)}
+                  onRemove={() => onRemoveAntigravityAccount(account.id)}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {claudeAccounts.length > 0 && !hiddenProviders.has('claude') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="claude-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'claude') }}
+            <ProviderSection
+              titleId="claude-section-title"
+              iconSrc={CLAUDE_ICON}
+              title="Claude"
+              order={getProviderOrderIndex(providerOrder, 'claude')}
+              collapsed={collapsedProviders.has('claude')}
+              refreshDisabled={claudeBusy || claudeAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('claude')}
+              onRefresh={onRefreshAllClaude}
+              onViewAllAccounts={onOpenClaudeAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="claude-section-title">
-                    <BrandIcon src={CLAUDE_ICON} alt="" size="small" />
-                    Claude
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllClaude} disabled={claudeBusy || claudeAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenClaudeAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleClaudeAccounts.map((account) => (
-                  <ClaudeUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={claudeBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshClaudeAccount(account.id)}
-                    onRemove={() => onRemoveClaudeAccount(account.id)}
-                    onReauthenticate={onReauthenticateClaude}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleClaudeAccounts.map((account) => (
+                <ClaudeUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={claudeBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshClaudeAccount(account.id)}
+                  onRemove={() => onRemoveClaudeAccount(account.id)}
+                  onReauthenticate={onReauthenticateClaude}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {kiroAccounts.length > 0 && !hiddenProviders.has('kiro') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="kiro-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'kiro') }}
+            <ProviderSection
+              titleId="kiro-section-title"
+              iconSrc={KIRO_ICON}
+              title="Kiro"
+              order={getProviderOrderIndex(providerOrder, 'kiro')}
+              collapsed={collapsedProviders.has('kiro')}
+              refreshDisabled={kiroBusy || kiroAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('kiro')}
+              onRefresh={onRefreshAllKiro}
+              onViewAllAccounts={onOpenKiroAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="kiro-section-title">
-                    <BrandIcon src={KIRO_ICON} alt="" size="small" />
-                    Kiro
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllKiro} disabled={kiroBusy || kiroAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenKiroAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleKiroAccounts.map((account) => (
-                  <KiroUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={kiroBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshKiroAccount(account.id)}
-                    onRemove={() => onRemoveKiroAccount(account.id)}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleKiroAccounts.map((account) => (
+                <KiroUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={kiroBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshKiroAccount(account.id)}
+                  onRemove={() => onRemoveKiroAccount(account.id)}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {cursorAccounts.length > 0 && !hiddenProviders.has('cursor') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="cursor-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'cursor') }}
+            <ProviderSection
+              titleId="cursor-section-title"
+              iconSrc={CURSOR_ICON}
+              title="Cursor"
+              order={getProviderOrderIndex(providerOrder, 'cursor')}
+              collapsed={collapsedProviders.has('cursor')}
+              refreshDisabled={cursorBusy || cursorAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('cursor')}
+              onRefresh={onRefreshAllCursor}
+              onViewAllAccounts={onOpenCursorAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="cursor-section-title">
-                    <BrandIcon src={CURSOR_ICON} alt="" size="small" />
-                    Cursor
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllCursor} disabled={cursorBusy || cursorAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenCursorAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleCursorAccounts.map((account) => (
-                  <CursorUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={cursorBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshCursorAccount(account.id)}
-                    onRemove={() => onRemoveCursorAccount(account.id)}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleCursorAccounts.map((account) => (
+                <CursorUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={cursorBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshCursorAccount(account.id)}
+                  onRemove={() => onRemoveCursorAccount(account.id)}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {grokAccounts.length > 0 && !hiddenProviders.has('grok') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="grok-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'grok') }}
+            <ProviderSection
+              titleId="grok-section-title"
+              iconSrc={GROK_ICON}
+              title="Grok"
+              order={getProviderOrderIndex(providerOrder, 'grok')}
+              collapsed={collapsedProviders.has('grok')}
+              refreshDisabled={grokBusy || grokAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('grok')}
+              onRefresh={onRefreshAllGrok}
+              onViewAllAccounts={onOpenGrokAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="grok-section-title">
-                    <BrandIcon src={GROK_ICON} alt="" size="small" />
-                    Grok
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllGrok} disabled={grokBusy || grokAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenGrokAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleGrokAccounts.map((account) => (
-                  <GrokUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={grokBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRefresh={() => onRefreshGrokAccount(account.id)}
-                    onRemove={() => onRemoveGrokAccount(account.id)}
-                    onReauthenticate={onReauthenticateGrok}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleGrokAccounts.map((account) => (
+                <GrokUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={grokBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRefresh={() => onRefreshGrokAccount(account.id)}
+                  onRemove={() => onRemoveGrokAccount(account.id)}
+                  onReauthenticate={onReauthenticateGrok}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
 
           {openCodeGoAccounts.length > 0 && !hiddenProviders.has('opencodeGo') ? (
-            <section
-              className="provider-section"
-              aria-labelledby="opencode-go-section-title"
-              style={{ order: getProviderOrderIndex(providerOrder, 'opencodeGo') }}
+            <ProviderSection
+              titleId="opencode-go-section-title"
+              iconSrc={OPENCODE_ICON}
+              title="OpenCode Go"
+              order={getProviderOrderIndex(providerOrder, 'opencodeGo')}
+              collapsed={collapsedProviders.has('opencodeGo')}
+              refreshDisabled={openCodeGoBusy || openCodeGoAccounts.length === 0}
+              onToggleCollapsed={() => toggleCollapsedProvider('opencodeGo')}
+              onRefresh={onRefreshAllOpenCodeGo}
+              onViewAllAccounts={onOpenOpenCodeGoAccounts}
             >
-              <div className="provider-section__header">
-                <div>
-                  <span className="provider-section__eyebrow">Connected provider</span>
-                  <h2 id="opencode-go-section-title">
-                    <BrandIcon src={OPENCODE_ICON} alt="" size="small" />
-                    OpenCode Go
-                  </h2>
-                </div>
-                <div className="button-row">
-                  <button type="button" onClick={onRefreshAllOpenCodeGo} disabled={openCodeGoBusy || openCodeGoAccounts.length === 0}>
-                    <RefreshCcw size={15} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={onOpenOpenCodeGoAccounts}>
-                    <Users size={15} />
-                    View all accounts
-                  </button>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                {visibleOpenCodeGoAccounts.map((account) => (
-                  <OpenCodeGoUsageCard
-                    key={account.id}
-                    account={account}
-                    busy={openCodeGoBusy}
-                    pinned={pinnedAccounts.has(account.id)}
-                    dashboardMode={true}
-                    onRemove={() => onRemoveOpenCodeGoAccount(account.id)}
-                    onTogglePin={() => onTogglePinnedAccount(account.id)}
-                  />
-                ))}
-              </div>
-            </section>
+              {visibleOpenCodeGoAccounts.map((account) => (
+                <OpenCodeGoUsageCard
+                  key={account.id}
+                  account={account}
+                  busy={openCodeGoBusy}
+                  pinned={pinnedAccounts.has(account.id)}
+                  dashboardMode={true}
+                  onRemove={() => onRemoveOpenCodeGoAccount(account.id)}
+                  onTogglePin={() => onTogglePinnedAccount(account.id)}
+                />
+              ))}
+            </ProviderSection>
           ) : null}
         </div>
       )}
