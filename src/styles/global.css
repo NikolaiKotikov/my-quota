@@ -495,6 +495,20 @@ code {
   white-space: nowrap;
 }
 
+.usage-card--codex {
+  align-self: stretch;
+  grid-template-rows: auto 1fr;
+}
+
+.usage-card--codex .usage-card__rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.usage-card--codex .usage-metric--credits {
+  margin-top: auto;
+}
+
 .usage-card--codex .reauthentication-alert {
   flex-wrap: wrap;
   overflow-wrap: anywhere;
@@ -1298,11 +1312,15 @@ code {
 }
 
 @media (min-width: 901px) {
+  :is(.accounts-grid--list, .dashboard-view--list) .usage-card--codex {
+    grid-template-rows: auto;
+  }
+
   :is(.accounts-grid--list, .dashboard-view--list) .usage-card--codex .usage-card__rows {
     container: codex-rows / inline-size;
   }
 
-  .usage-card--codex .usage-metric__meta {
+  :where(.accounts-grid--list, .dashboard-view--list) .usage-card--codex .usage-metric__meta {
     grid-column: -2 / -1;
     white-space: normal;
   }

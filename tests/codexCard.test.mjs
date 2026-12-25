@@ -57,11 +57,16 @@ test('unnamed periods retain their slots, with known durations sorted first', ()
   assert.match(card('pro', { weeklyRemainingPercent: 20 }).text, /Pro Secondary Limit 20% left/);
 });
 
-test('errors take the place of the empty state and keep cached usage visible', () => {
+test('errors take the place of the empty state', () => {
   assert.match(card('pro', {}).text, /No usage data yet/);
-  const error = { quotaQueryLastError: 'Refresh failed' };
-  assert.doesNotMatch(card('pro', {}, error).text, /No usage data yet/);
+  assert.doesNotMatch(card('pro', {}, { quotaQueryLastError: 'Refresh failed' }).text, /No usage data yet/);
   assert.doesNotMatch(card('pro', {}, { requiresReauthentication: true }).text, /No usage data yet/);
-  const { text } = card('pro', { hourlyWindowMinutes: 90, hourlyRemainingPercent: 74, availableLimitResets: 1 }, error);
-  assert.match(text, /90 Minute Limit 74% left .*Available limit resets 1 Refresh failed/);
+});
+
+test('refresh and reauthentication alerts appear between cached limits and available resets', () => {
+  const quota = { hourlyWindowMinutes: 90, hourlyRemainingPercent: 74, availableLimitResets: 1 };
+  const failed = card('pro', quota, { quotaQueryLastError: 'Refresh failed' });
+  assert.match(failed.text, /90 Minute Limit 74% left .*Refresh failed Available limit resets 1$/);
+  const expired = card('pro', quota, { requiresReauthentication: true });
+  assert.match(expired.text, /90 Minute Limit 74% left .*Reauthentication required .*Available limit resets 1$/);
 });

@@ -4299,39 +4299,38 @@ export function CodexUsageCard({
         </div>
       </div>
 
-      {windows.length > 0 || availableLimitResets != null || showPlaceholder ? (
-        <div className="usage-card__rows">
-          {windows.map((limit) => (
-            <CodexMetricRow
-              key={limit.slot}
-              label={limit.label}
-              remaining={limit.remaining}
-              resetAt={limit.resetAt}
-              windowMinutes={limit.windowMinutes}
-              unavailable={limit.remaining == null}
-            />
-          ))}
-          {showPlaceholder ? <p>No usage data yet</p> : null}
-          {availableLimitResets != null ? (
-            <div className="usage-metric--credits">
-              <div className="usage-metric__line">
-                <span>Available limit resets</span>
-                <strong>{availableLimitResets}</strong>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="usage-card__rows">
+        {windows.map((limit) => (
+          <CodexMetricRow
+            key={limit.slot}
+            label={limit.label}
+            remaining={limit.remaining}
+            resetAt={limit.resetAt}
+            windowMinutes={limit.windowMinutes}
+            unavailable={limit.remaining == null}
+          />
+        ))}
+        {showPlaceholder ? <p>No usage data yet</p> : null}
 
-      {account.requiresReauthentication ? (
-        <ReauthenticationAlert
-          message={account.quotaQueryLastError ?? 'Codex authorization expired. Reauthenticate to continue.'}
-          busy={busy}
-          onReauthenticate={onReauthenticate}
-        />
-      ) : account.quotaQueryLastError ? (
-        <p className="usage-card__error" role="alert">{account.quotaQueryLastError}</p>
-      ) : null}
+        {account.requiresReauthentication ? (
+          <ReauthenticationAlert
+            message={account.quotaQueryLastError ?? 'Codex authorization expired. Reauthenticate to continue.'}
+            busy={busy}
+            onReauthenticate={onReauthenticate}
+          />
+        ) : account.quotaQueryLastError ? (
+          <p className="usage-card__error" role="alert">{account.quotaQueryLastError}</p>
+        ) : null}
+
+        {availableLimitResets != null ? (
+          <div className="usage-metric--credits">
+            <div className="usage-metric__line">
+              <span>Available limit resets</span>
+              <strong>{availableLimitResets}</strong>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </article>
   );
 }
