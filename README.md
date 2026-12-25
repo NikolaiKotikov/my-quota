@@ -45,6 +45,10 @@ Every provider saves its raw auth info in the Rust backend and only secure accou
 
 ![Settings page](screenshots/settings_page.png)
 
+Under **Settings → Appearance → Startup window size**, enter a width and height in logical pixels or select **Use current size** after resizing the window. Press Enter or leave a field to save it. Escape cancels an edit. The reset button restores the app default.
+
+The size takes effect after **Quit Quota** and a new launch. Restoring from the tray keeps the current size. If the saved size is too large for a display, Quota fits the window to the available space and keeps your preference for larger displays.
+
 ## Features
 
 - Dashboard for connected accounts

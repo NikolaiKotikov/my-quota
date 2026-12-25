@@ -93,8 +93,9 @@ test('partial reads keep cards and allow export, retry only re-reads failed prov
   await click('nav [aria-label="Dashboard"]');
   responses.list_codex_accounts = () => retry.promise;
   responses.list_claude_accounts = () => empty;
+  const beforeRetry = commands.length;
   await click(warning + ' button');
-  assert.deepEqual(commands.slice(8).sort(), ['list_claude_accounts', 'list_codex_accounts']);
+  assert.deepEqual(commands.slice(beforeRetry).sort(), ['list_claude_accounts', 'list_codex_accounts']);
   assert.ok(find(warning + ' button:disabled .account-spinner'));
   assert.ok(find(card));
   assert.equal(find(spinner), null);

@@ -32,6 +32,7 @@ import { AccountLoadWarning, useStartupSpinner, type AccountLoadFailure, type Pr
 import { OpenCodeGoKeyForm } from './components/OpenCodeGoKeyForm';
 import { AccountsPageLayout, PageLayout } from './components/PageLayout';
 import { ReauthenticationAlert } from './components/ReauthenticationAlert';
+import { StartupWindowSizeControl } from './components/StartupWindowSizeControl';
 import { UsageCardHeader, type UsageCardActions } from './components/UsageCardHeader';
 import { UsageDisplayControl } from './components/UsageDisplayControl';
 import { UsageDisplayContext, UsageMetric, usedPercentOf } from './components/UsageMetric';
@@ -1999,8 +2000,8 @@ function SettingsView({
               <h2>Appearance</h2>
               <p>
                 {showDashboardOrder
-                  ? 'Customize the theme, usage display, and dashboard order.'
-                  : 'Customize the theme and usage display.'}
+                  ? 'Customize the theme, usage display, startup window size, and dashboard order.'
+                  : 'Customize the theme, usage display, and startup window size.'}
               </p>
             </div>
           </div>
@@ -2017,6 +2018,9 @@ function SettingsView({
                 value={usageDisplayMode}
                 onChange={onUsageDisplayModeChange}
               />
+            </SettingsControlRow>
+            <SettingsControlRow label="Startup window size">
+              <StartupWindowSizeControl />
             </SettingsControlRow>
             {showDashboardOrder && (
               <>

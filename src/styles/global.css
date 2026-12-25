@@ -975,6 +975,37 @@ code {
   opacity: 0.6;
 }
 
+.startup-window {
+  display: grid;
+  gap: 7px;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.startup-window__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.startup-window .number-control input {
+  width: 82px;
+  font-variant-numeric: tabular-nums;
+}
+
+.startup-window__reset {
+  width: 34px;
+  padding: 0;
+}
+
+.startup-window [role="alert"] {
+  color: var(--danger);
+}
+
 .provider-order-list {
   display: grid;
   gap: 8px;

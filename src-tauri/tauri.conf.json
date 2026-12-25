@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Quota",
+        "visible": false,
         "width": 1180,
         "height": 834,
         "minWidth": 920,

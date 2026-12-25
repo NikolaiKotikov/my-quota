@@ -10,6 +10,7 @@ mod github_copilot;
 pub mod grok;
 pub mod kiro;
 pub mod opencode_go;
+mod startup_window;
 mod tray;
 
 #[derive(Serialize)]
@@ -55,9 +56,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             tray::setup(app)?;
+            startup_window::setup(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {
+            startup_window::on_window_event(window, event);
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();
                 api.prevent_close();
@@ -65,6 +68,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_status,
+            startup_window::get_startup_window_size,
+            startup_window::set_startup_window_size,
             tray::update_tray_menu,
             external_open::open_external_url,
             github_copilot::github_copilot_oauth_login_start,
