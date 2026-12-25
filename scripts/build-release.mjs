@@ -24,6 +24,7 @@ import {
   formatSize,
   missingTargets,
   renderChecksumFile,
+  verifyDebianPackage,
   withChecksums,
 } from './lib/release-artifacts.mjs';
 
@@ -253,6 +254,12 @@ async function main() {
 
   step(total, `Collecting ${version} installers`);
   const artifacts = await findArtifacts(repoRoot, bundleRoot, version);
+  const wantsDeb = !options.bundles || options.bundles.split(',').includes('deb');
+  if (process.platform === 'linux' && !options.checksumsOnly && wantsDeb) {
+    const debs = artifacts.filter((artifact) => artifact.target === 'deb');
+    if (!debs.length) fail(`No quota-desktop Debian package found for ${version}.`);
+    for (const deb of debs) await verifyDebianPackage(deb.absolutePath);
+  }
   reportArtifacts(artifacts, version);
 
   if (wantsChecksums) {

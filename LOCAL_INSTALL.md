@@ -2,7 +2,9 @@
 
 Эта инструкция для Ubuntu 26.04 с glibc 2.43. Готовый AppImage с GitHub здесь не использовать: внутри него WebKit собран под более новую glibc, и приложение сразу падает с `GLIBC_2.44 not found`.
 
-Ставить нужно `.deb`, собранный из этого репозитория. Пакет берёт системный WebKit, ставится в `/usr/bin/quota` и обновляется повторной установкой нового `.deb`.
+Устанавливайте собранный из этого репозитория пакет `quota-desktop`. Он использует системный WebKit. В меню приложение называется **Quota**, в терминале запускается командой `quota-desktop`.
+
+В Ubuntu имя пакета `quota` и путь `/usr/bin/quota` принадлежат утилитам дисковых квот. APT может заменить старую сборку Quota этими утилитами при автоматическом обновлении. В `src-tauri/tauri.linux.conf.json` для пакета и исполняемого файла заданы отдельные имена. Системную `quota` можно оставить установленной и обновлять как обычно.
 
 Аккаунты лежат в `~/.quota`, настройки интерфейса — в `~/.local/share/dev.pinkpixel.quota`. Идентификатор приложения тот же, что у апстрима (`dev.pinkpixel.quota`), поэтому при переходе с AppImage на `.deb` интеграции и настройки подхватываются сами.
 
@@ -51,44 +53,30 @@ cd /home/nkotikov/orca/my-quota
 npm run build:release -- --skip-tests --skip-checksums --bundles deb
 ```
 
-Готовый пакет:
-
-`src-tauri/target/release/bundle/deb/Quota_*_amd64.deb`
-
-`--skip-tests` ускоряет повторную сборку. `--skip-checksums` не трогает `SHA256SUMS.txt`.
+Пакет появится в `src-tauri/target/release/bundle/deb/` под именем `quota-desktop_<версия>_amd64.deb`. Сборка проверяет имя пакета, исполняемый файл и ярлык внутри архива даже с `--skip-tests`. Флаг `--skip-checksums` оставляет `SHA256SUMS.txt` без изменений.
 
 ## Установка и обновление
 
-Перед заменой закрыть Quota, если она запущена.
+Перед обновлением выберите **Quit Quota** в меню значка в трее. Закрытие окна оставляет приложение запущенным.
 
-Если раньше стоял AppImage, убрать пользовательские перекрытия. Иначе меню и `PATH` продолжат запускать старую копию:
-
-```bash
-# ~/.local/bin обычно раньше /usr/bin
-rm -f "$HOME/.local/bin/quota"
-
-# пользовательский .desktop перекрывает пакетный
-if [ -f "$HOME/.local/share/applications/quota.desktop" ]; then
-  mv "$HOME/.local/share/applications/quota.desktop" \
-     "$HOME/.local/share/applications/quota.desktop.appimage-bak"
-fi
-```
-
-Поставить или обновить пакет:
+Для установки и обновления берите файл текущей версии. Так старые сборки в той же папке не попадут в команду APT. Флаг `--reinstall` позволяет установить повторную сборку с той же версией.
 
 ```bash
-sudo apt install ./src-tauri/target/release/bundle/deb/Quota_*_amd64.deb
+cd /home/nkotikov/orca/my-quota
+version=$(node -p "require('./package.json').version")
+deb="./src-tauri/target/release/bundle/deb/quota-desktop_${version}_amd64.deb"
+test "$(dpkg-deb -f "$deb" Package)" = quota-desktop && sudo apt install --reinstall "$deb"
 ```
 
-Проверка:
+Проверьте установку и запуск через ярлык GNOME.
 
 ```bash
-which quota          # должно быть /usr/bin/quota
-dpkg -s quota        # Version совпадает с package.json
-quota
+command -v quota-desktop    # /usr/bin/quota-desktop
+dpkg-query -W quota-desktop # версия из package.json
+gtk-launch quota-desktop
 ```
 
-После правок в репозитории достаточно снова собрать `.deb` и выполнить `sudo apt install ...`. Отдельный перенос аккаунтов не нужен.
+При переходе со старого пакета замените в избранном GNOME старый ярлык `Quota.desktop` на `quota-desktop.desktop`. Если в меню две записи Quota, проверьте, остался ли в `~/.local/share/applications/` ярлык AppImage с `Exec`, указывающим на `AppRun`. Такой ярлык можно переименовать, добавив расширение `.bak`.
 
 ## Если снова взять готовый AppImage
 

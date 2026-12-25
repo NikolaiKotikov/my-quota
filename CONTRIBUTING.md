@@ -43,6 +43,8 @@ npm run build:release
 
 This checks that the version fields agree, type checks, runs the Rust tests, bundles every target Tauri can build on your platform, lists what came out, and rewrites `SHA256SUMS.txt`.
 
+Linux packages use `quota-desktop` for both the package and executable because Ubuntu ships a disk utility named `quota`. Keep the menu label as Quota. When building a Debian package on Linux, the release script uses `dpkg-deb` to verify the package name, binary and launcher even with `--skip-tests`.
+
 Add `--skip-tests` for a faster rebuild while you are iterating, or `--skip-checksums` to leave the manifest alone. Anything after a bare `--` goes to the Tauri CLI:
 
 ```bash

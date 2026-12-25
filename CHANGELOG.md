@@ -6,6 +6,8 @@ All notable changes to this project will be documented here.
 
 ### 🖥️ Desktop app
 
+- Linux packages and the desktop executable now use `quota-desktop` so Ubuntu updates can no longer replace the app with the `quota` disk utilities. The app still appears as Quota in the menu.
+- Launching Quota again while it is already running no longer adds a second tray icon. The new launch now hands off to the running instance and brings its window back. Closing the window still hides Quota to the tray on purpose, so use "Quit Quota" in the tray menu to exit.
 - The sidebar can collapse to an icon rail, so Dashboard, Integrations, and Settings stay reachable without taking a wide column. The choice is remembered between launches. The menu stays on the left at every window width, and it collapses automatically when the window is 1040px wide or narrower. The header shows a menu button and the Quota name when expanded, and only the menu button when collapsed. A divider sits under that header, and the menu button lines up with the nav icons in both expanded and collapsed states.
 - Each provider card on the dashboard can collapse to its header. A chevron on the right of the header points up when the card is open and down when it is collapsed. The collapsed cards are remembered between launches.
 - Cursor cards no longer show the included-plan dollar line under Total Usage. Cursor reports those figures in cents, and the old used/limit pair does not match the current Auto + Composer and API percent pools. The reset date stays.

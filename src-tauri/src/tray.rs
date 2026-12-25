@@ -92,7 +92,7 @@ pub fn update_tray_menu(
     rebuild_menu(&app, &state.menu, &snapshot).map_err(|error| error.to_string())
 }
 
-fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();

@@ -1,0 +1,15 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "quota-desktop",
+  "mainBinaryName": "quota-desktop",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/Quota.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/Quota.desktop.hbs"
+      }
+    }
+  }
+}

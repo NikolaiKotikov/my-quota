@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 /**
@@ -18,8 +20,8 @@ export const BUNDLE_TARGETS = [
 /**
  * Matches a version inside an installer file name.
  *
- * Tauri writes two shapes: `Quota_1.2.2_amd64.AppImage` and
- * `Quota-1.2.2-1.x86_64.rpm`. Requiring a `_` or `-` on both sides keeps
+ * Tauri writes two shapes: `quota-desktop_1.2.2_amd64.AppImage` and
+ * `quota-desktop-1.2.2-1.x86_64.rpm`. Requiring a `_` or `-` on both sides keeps
  * `1.2.2` from matching `1.2.20`.
  */
 function matchesVersion(fileName, version) {
@@ -39,8 +41,8 @@ async function listDirectory(directory) {
 /**
  * Finds every installer in the bundle tree that belongs to `version`.
  *
- * Old versions are left in place by Tauri, so filtering by version is the only
- * way to describe the release that was just built.
+ * Tauri leaves old installers in place, including Linux packages built under
+ * the former name "Quota" with the same version.
  */
 export async function findArtifacts(repoRoot, bundleRoot, version) {
   const found = [];
@@ -51,6 +53,7 @@ export async function findArtifacts(repoRoot, bundleRoot, version) {
 
     for (const entry of entries.sort()) {
       if (path.extname(entry).toLowerCase() !== target.extension) continue;
+      if (target.platform === 'linux' && !/^quota-desktop[_-]/.test(entry)) continue;
       if (!matchesVersion(entry, version)) continue;
 
       const absolutePath = path.join(directory, entry);
@@ -70,6 +73,28 @@ export async function findArtifacts(repoRoot, bundleRoot, version) {
   }
 
   return found;
+}
+
+// Ubuntu ships its own "quota" package and /usr/bin/quota. Check the actual
+// archive so a bundler update cannot silently reintroduce either collision.
+export async function verifyDebianPackage(file) {
+  const root = await mkdtemp(path.join(tmpdir(), 'quota-deb-'));
+  try {
+    execFileSync('dpkg-deb', ['--raw-extract', file, root]);
+    const control = await readFile(path.join(root, 'DEBIAN/control'), 'utf8');
+    const binaries = await readdir(path.join(root, 'usr/bin'));
+    if (!/^Package: quota-desktop$/m.test(control) ||
+        !binaries.includes('quota-desktop') || binaries.includes('quota')) {
+      throw new Error(`${file} must use quota-desktop for both the package and binary to avoid Ubuntu's quota.`);
+    }
+
+    const launcher = await readFile(path.join(root, 'usr/share/applications/quota-desktop.desktop'), 'utf8');
+    if (!/^Name=Quota$/m.test(launcher) || !/^Exec=quota-desktop$/m.test(launcher)) {
+      throw new Error(`${file} must launch quota-desktop from the Quota menu entry.`);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }
 
 export function sha256(filePath) {
