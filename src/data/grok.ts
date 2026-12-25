@@ -88,13 +88,13 @@ export function deleteGrokAccount(accountId: string) {
 export function getGrokPlanDisplayName(
   plan: string | null | undefined,
   tier: number | null | undefined,
-): string {
-  const normalized = plan?.trim();
-  if (normalized) {
-    return normalized.toUpperCase();
+): string | null {
+  const normalized = plan?.trim().toUpperCase();
+  if (normalized && normalized !== 'UNKNOWN' && normalized !== 'GROK CLI') {
+    return normalized;
   }
   if (tier != null) {
     return `TIER ${tier}`;
   }
-  return 'GROK CLI';
+  return null;
 }

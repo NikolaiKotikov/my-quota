@@ -1,57 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { Window } from 'happy-dom';
-import { act, createElement, StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { loadApp } from './loadApp.mjs';
-
-const { App } = await loadApp();
+import { act } from 'react';
+import { empty, mount } from './mountApp.mjs';
 
 const codex = { id: 'c', email: 'dev@example.org', authMode: 'oauth', quota: {} };
 const claude = { id: 'a', email: 'test@example.org', authMode: 'oauth', quota: {} };
-const empty = { accounts: [], unreadableCount: 0 };
 const spinner = '.dashboard-view [role="status"] .account-spinner';
 const card = '.dashboard-view .usage-card';
 const warning = '.account-load-warning';
-
-async function mount(t, responses, setup) {
-  globalThis.window = new Window();
-  globalThis.document = window.document;
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  setup?.(window);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const commands = [];
-  const tray = [];
-  mockIPC((command, args) => {
-    if (command === 'update_tray_menu') {
-      tray.push(args.snapshot);
-      return;
-    }
-    commands.push(command);
-    return responses[command]?.() ?? empty;
-  }, { shouldMockEvents: true });
-
-  const root = createRoot(document.body);
-  t.after(async () => {
-    await act(() => root.unmount());
-    clearMocks();
-    await window.happyDOM.close();
-    delete globalThis.window;
-    delete globalThis.document;
-    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
-  });
-  await act(() => root.render(createElement(StrictMode, null, createElement(App))));
-  assert.equal(commands.length, 8);
-  assert.equal(new Set(commands).size, 8);
-  assert.ok(commands.every((command) => command.startsWith('list_')));
-  return {
-    commands, tray,
-    tick: (ms) => act(() => t.mock.timers.tick(ms)),
-    click: (selector) => act(() => document.querySelector(selector).click()),
-    find: (selector) => document.querySelector(selector),
-  };
-}
 
 test('fast startup never flashes an empty state or a spinner', async (t) => {
   const last = Promise.withResolvers();

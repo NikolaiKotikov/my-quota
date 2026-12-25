@@ -64,13 +64,14 @@ export function deleteKiroAccount(accountId: string): Promise<void> {
   return invoke<void>("delete_kiro_account", { accountId });
 }
 
-export function getKiroPlanDisplayName(planName: string | null | undefined): string {
-  if (!planName) return "FREE";
-  const upper = planName.trim().toUpperCase();
+export function getKiroPlanDisplayName(planName: string | null | undefined): string | null {
+  const upper = planName?.trim().toUpperCase().replace(/^KIRO\s+/, "");
+  // The usage breakdown can supply a credit unit when the subscription is missing.
+  if (!upper || /^CREDITS?$/.test(upper)) return null;
   if (upper.includes("FREE") || upper.includes("STANDALONE")) return "FREE";
   if (upper.includes("PRO")) return "PRO";
   if (upper.includes("INDIVIDUAL")) return "INDIVIDUAL";
   if (upper.includes("BUSINESS") || upper.includes("TEAM")) return "BUSINESS";
   if (upper.includes("ENTERPRISE")) return "ENTERPRISE";
-  return upper || "FREE";
+  return upper;
 }

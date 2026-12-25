@@ -63,13 +63,13 @@ export function deleteCursorAccount(accountId: string) {
   return invoke<void>('delete_cursor_account', { accountId });
 }
 
-export function getCursorPlanBadge(membershipType?: string | null): string {
-  if (!membershipType) return 'FREE';
-  const lower = membershipType.toLowerCase();
+export function getCursorPlanBadge(membershipType?: string | null): string | null {
+  const lower = membershipType?.trim().toLowerCase();
+  if (!lower) return null;
   if (lower.includes('enterprise')) return 'ENTERPRISE';
   if (lower.includes('ultra')) return 'ULTRA';
   if (lower.includes('pro_plus') || lower.includes('pro+')) return 'PRO+';
   if (lower.includes('pro') || lower.includes('individual')) return 'PRO';
   if (lower.includes('team') || lower.includes('business')) return 'TEAM';
-  return membershipType.toUpperCase();
+  return lower.toUpperCase();
 }

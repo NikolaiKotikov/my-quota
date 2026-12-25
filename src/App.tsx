@@ -21,12 +21,9 @@ import {
   LockKeyhole,
   Menu,
   Palette,
-  Pin,
-  PinOff,
   Plus,
   RefreshCcw,
   Settings,
-  Trash2,
   Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -35,6 +32,7 @@ import { AccountLoadWarning, useStartupSpinner, type AccountLoadFailure, type Pr
 import { OpenCodeGoKeyForm } from './components/OpenCodeGoKeyForm';
 import { AccountsPageLayout, PageLayout } from './components/PageLayout';
 import { ReauthenticationAlert } from './components/ReauthenticationAlert';
+import { UsageCardHeader, type UsageCardActions } from './components/UsageCardHeader';
 import { UsageDisplayControl } from './components/UsageDisplayControl';
 import { UsageDisplayContext, UsageMetric, usedPercentOf } from './components/UsageMetric';
 import { readStoredUsageDisplayMode, storeUsageDisplayMode, type UsageDisplayMode } from './data/usageDisplay';
@@ -154,7 +152,6 @@ type AppView =
   | 'grok-accounts'
   | 'opencode-go-accounts';
 
-export type ViewMode = 'default' | 'compact' | 'list';
 type ThemeMode = 'system' | 'dark' | 'light';
 type ProviderKey = TrayProviderKey;
 
@@ -166,8 +163,6 @@ const KIRO_ICON = '/brand-icons/kiro.svg';
 const CURSOR_ICON = '/brand-icons/cursor.svg';
 const GROK_ICON = '/brand-icons/grok.svg';
 const OPENCODE_ICON = '/brand-icons/opencode.svg';
-const DASHBOARD_VIEW_MODE_KEY = 'quota.dashboardViewMode';
-const ACCOUNT_PAGES_VIEW_MODE_KEY = 'quota.accountPagesViewMode';
 const THEME_MODE_KEY = 'quota.themeMode';
 const SIDEBAR_COLLAPSED_KEY = 'quota.sidebarCollapsed';
 const SIDEBAR_NARROW_MAX_WIDTH = 1040;
@@ -186,7 +181,6 @@ const NOTIFICATION_THRESHOLD_KEY = 'quota.notificationThreshold';
 const DEFAULT_NOTIFICATION_THRESHOLD = 20;
 const MIN_NOTIFICATION_THRESHOLD = 1;
 const MAX_NOTIFICATION_THRESHOLD = 99;
-const VIEW_MODES: ViewMode[] = ['default', 'compact', 'list'];
 const THEME_MODES: ThemeMode[] = ['system', 'dark', 'light'];
 const DEFAULT_PROVIDER_ORDER: ProviderKey[] = ['githubCopilot', 'codex', 'antigravity', 'claude', 'kiro', 'cursor', 'grok', 'opencodeGo'];
 const PROVIDERS: Array<{ key: ProviderKey; name: string; iconPath: string }> = [
@@ -199,23 +193,6 @@ const PROVIDERS: Array<{ key: ProviderKey; name: string; iconPath: string }> = [
   { key: 'grok', name: 'Grok', iconPath: GROK_ICON },
   { key: 'opencodeGo', name: 'OpenCode Go', iconPath: OPENCODE_ICON },
 ];
-
-function readStoredViewMode(key: string): ViewMode {
-  try {
-    const stored = window.localStorage.getItem(key);
-    return VIEW_MODES.includes(stored as ViewMode) ? (stored as ViewMode) : 'default';
-  } catch {
-    return 'default';
-  }
-}
-
-function storeViewMode(key: string, value: ViewMode) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Preference persistence is best-effort so private browsing/storage errors do not break the UI.
-  }
-}
 
 function readStoredThemeMode(): ThemeMode {
   try {
@@ -559,6 +536,23 @@ function getVisibleAccounts<T extends { id: string }>(accounts: T[], pinnedAccou
   return pinned.length > 0 ? pinned : accounts.slice(0, 2);
 }
 
+function getDuplicateEmailIds(accounts: { id: string; email: string }[]) {
+  const firstByEmail = new Map<string, string>();
+  const duplicates = new Set<string>();
+  for (const { id, email } of accounts) {
+    const key = email?.trim().toLowerCase();
+    if (!key) continue;
+    const first = firstByEmail.get(key);
+    if (first === undefined) {
+      firstByEmail.set(key, id);
+    } else {
+      duplicates.add(first);
+      duplicates.add(id);
+    }
+  }
+  return duplicates;
+}
+
 export function App() {
   const [view, setView] = useState<AppView>('dashboard');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
@@ -567,8 +561,6 @@ export function App() {
   const [narrowSidebarExpanded, setNarrowSidebarExpanded] = useState(false);
   const sidebarCollapsed = narrowSidebarViewport ? !narrowSidebarExpanded : sidebarPreferenceCollapsed;
   const [usageDisplayMode, setUsageDisplayMode] = useState<UsageDisplayMode>(() => readStoredUsageDisplayMode());
-  const [dashboardViewMode, setDashboardViewMode] = useState<ViewMode>(() => readStoredViewMode(DASHBOARD_VIEW_MODE_KEY));
-  const [accountPagesViewMode, setAccountPagesViewMode] = useState<ViewMode>(() => readStoredViewMode(ACCOUNT_PAGES_VIEW_MODE_KEY));
   const [providerOrder, setProviderOrder] = useState<ProviderKey[]>(() => readStoredProviderOrder());
   const [pinnedAccounts, setPinnedAccounts] = useState<Set<string>>(() => readStoredPinnedAccounts());
   const [hiddenProviders, setHiddenProviders] = useState<Set<ProviderKey>>(() => readStoredHiddenProviders());
@@ -647,12 +639,13 @@ export function App() {
   ]);
 
   useEffect(() => {
-    storeViewMode(DASHBOARD_VIEW_MODE_KEY, dashboardViewMode);
-  }, [dashboardViewMode]);
-
-  useEffect(() => {
-    storeViewMode(ACCOUNT_PAGES_VIEW_MODE_KEY, accountPagesViewMode);
-  }, [accountPagesViewMode]);
+    try {
+      window.localStorage.removeItem('quota.dashboardViewMode');
+      window.localStorage.removeItem('quota.accountPagesViewMode');
+    } catch {
+      // Storage may be unavailable during startup.
+    }
+  }, []);
 
   useEffect(() => {
     storeProviderOrder(providerOrder);
@@ -1673,7 +1666,6 @@ export function App() {
               failures={failures}
               onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
               refreshDisabled={refreshable.length === 0}
-              viewMode={dashboardViewMode}
               providerOrder={providerOrder}
               pinnedAccounts={pinnedAccounts}
               hiddenProviders={hiddenProviders}
@@ -1744,16 +1736,12 @@ export function App() {
               connectedCount={connectedCount}
               themeMode={themeMode}
               usageDisplayMode={usageDisplayMode}
-              dashboardViewMode={dashboardViewMode}
-              accountPagesViewMode={accountPagesViewMode}
               autoRefreshEnabled={autoRefreshEnabled}
               autoRefreshIntervalSeconds={autoRefreshIntervalSeconds}
               providerOrder={providerOrder}
               hiddenProviders={hiddenProviders}
               onThemeModeChange={setThemeMode}
               onUsageDisplayModeChange={setUsageDisplayMode}
-              onDashboardViewModeChange={setDashboardViewMode}
-              onAccountPagesViewModeChange={setAccountPagesViewMode}
               onAutoRefreshEnabledChange={setAutoRefreshEnabled}
               onAutoRefreshIntervalSecondsChange={(value) => setAutoRefreshIntervalSeconds(clampAutoRefreshIntervalSeconds(value))}
               onMoveProvider={(provider, direction) => setProviderOrder((order) => moveProvider(order, provider, direction))}
@@ -1766,7 +1754,6 @@ export function App() {
             />
           ) : view === 'github-copilot-accounts' ? (
             <ProviderAccountsView
-              viewMode={accountPagesViewMode}
               accounts={copilot.accounts}
               busy={copilot.busy}
               loadState={copilot}
@@ -1781,7 +1768,6 @@ export function App() {
             />
           ) : view === 'codex-accounts' ? (
             <CodexAccountsView
-              viewMode={accountPagesViewMode}
               accounts={codex.accounts}
               busy={codex.busy}
               loadState={codex}
@@ -1797,7 +1783,6 @@ export function App() {
             />
           ) : view === 'antigravity-accounts' ? (
             <AntigravityAccountsView
-              viewMode={accountPagesViewMode}
               accounts={antigravity.accounts}
               busy={antigravity.busy}
               loadState={antigravity}
@@ -1812,7 +1797,6 @@ export function App() {
             />
           ) : view === 'claude-accounts' ? (
             <ClaudeAccountsView
-              viewMode={accountPagesViewMode}
               accounts={claude.accounts}
               busy={claude.busy}
               loadState={claude}
@@ -1828,7 +1812,6 @@ export function App() {
             />
           ) : view === 'kiro-accounts' ? (
             <KiroAccountsView
-              viewMode={accountPagesViewMode}
               accounts={kiro.accounts}
               busy={kiro.busy}
               loadState={kiro}
@@ -1843,7 +1826,6 @@ export function App() {
             />
           ) : view === 'cursor-accounts' ? (
             <CursorAccountsView
-              viewMode={accountPagesViewMode}
               accounts={cursor.accounts}
               busy={cursor.busy}
               loadState={cursor}
@@ -1858,7 +1840,6 @@ export function App() {
             />
           ) : view === 'grok-accounts' ? (
             <GrokAccountsView
-              viewMode={accountPagesViewMode}
               accounts={grok.accounts}
               busy={grok.busy}
               loadState={grok}
@@ -1874,7 +1855,6 @@ export function App() {
             />
           ) : view === 'opencode-go-accounts' ? (
             <OpenCodeGoAccountsView
-              viewMode={accountPagesViewMode}
               accounts={openCodeGo.accounts}
               busy={openCodeGo.busy}
               loadState={openCodeGo}
@@ -1969,16 +1949,12 @@ interface SettingsViewProps {
   connectedCount: number;
   themeMode: ThemeMode;
   usageDisplayMode: UsageDisplayMode;
-  dashboardViewMode: ViewMode;
-  accountPagesViewMode: ViewMode;
   autoRefreshEnabled: boolean;
   autoRefreshIntervalSeconds: number;
   providerOrder: ProviderKey[];
   hiddenProviders: Set<ProviderKey>;
   onThemeModeChange: (mode: ThemeMode) => void;
   onUsageDisplayModeChange: (mode: UsageDisplayMode) => void;
-  onDashboardViewModeChange: (mode: ViewMode) => void;
-  onAccountPagesViewModeChange: (mode: ViewMode) => void;
   onAutoRefreshEnabledChange: (enabled: boolean) => void;
   onAutoRefreshIntervalSecondsChange: (seconds: number) => void;
   onMoveProvider: (provider: ProviderKey, direction: -1 | 1) => void;
@@ -1995,16 +1971,12 @@ function SettingsView({
   connectedCount,
   themeMode,
   usageDisplayMode,
-  dashboardViewMode,
-  accountPagesViewMode,
   autoRefreshEnabled,
   autoRefreshIntervalSeconds,
   providerOrder,
   hiddenProviders,
   onThemeModeChange,
   onUsageDisplayModeChange,
-  onDashboardViewModeChange,
-  onAccountPagesViewModeChange,
   onAutoRefreshEnabledChange,
   onAutoRefreshIntervalSecondsChange,
   onMoveProvider,
@@ -2025,7 +1997,7 @@ function SettingsView({
             </div>
             <div>
               <h2>Appearance</h2>
-              <p>Theme and layout preferences for the dashboard and account pages.</p>
+              <p>Customize the theme, usage display, and dashboard order.</p>
             </div>
           </div>
 
@@ -2040,20 +2012,6 @@ function SettingsView({
               <UsageDisplayControl
                 value={usageDisplayMode}
                 onChange={onUsageDisplayModeChange}
-              />
-            </SettingsControlRow>
-            <SettingsControlRow label="Dashboard view">
-              <ViewModeControl
-                label="Dashboard view"
-                value={dashboardViewMode}
-                onChange={onDashboardViewModeChange}
-              />
-            </SettingsControlRow>
-            <SettingsControlRow label="Account pages view">
-              <ViewModeControl
-                label="Account pages view"
-                value={accountPagesViewMode}
-                onChange={onAccountPagesViewModeChange}
               />
             </SettingsControlRow>
             <SettingsControlRow label="Dashboard order">
@@ -2236,34 +2194,6 @@ function SettingsControlRow({ label, children }: SettingsControlRowProps) {
   );
 }
 
-interface ViewModeControlProps {
-  label: string;
-  value: ViewMode;
-  onChange: (mode: ViewMode) => void;
-}
-
-function ViewModeControl({ label, value, onChange }: ViewModeControlProps) {
-  return (
-    <div className="segmented-control" role="group" aria-label={label}>
-      {VIEW_MODES.map((mode) => (
-        <button
-          key={mode}
-          type="button"
-          className={mode === value ? 'segmented-control__item segmented-control__item--active' : 'segmented-control__item'}
-          onClick={() => onChange(mode)}
-          aria-pressed={mode === value}
-        >
-          {formatViewMode(mode)}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function formatViewMode(mode: ViewMode) {
-  return mode[0].toUpperCase() + mode.slice(1);
-}
-
 interface ThemeModeControlProps {
   value: ThemeMode;
   onChange: (mode: ThemeMode) => void;
@@ -2421,7 +2351,6 @@ interface DashboardViewProps {
   failures: AccountLoadFailure[];
   onRefreshAll: () => void;
   refreshDisabled: boolean;
-  viewMode: ViewMode;
   providerOrder: ProviderKey[];
   pinnedAccounts: Set<string>;
   hiddenProviders: Set<ProviderKey>;
@@ -2492,7 +2421,6 @@ function DashboardView({
   failures,
   onRefreshAll,
   refreshDisabled,
-  viewMode,
   providerOrder,
   pinnedAccounts,
   hiddenProviders,
@@ -2559,6 +2487,8 @@ function DashboardView({
 }: DashboardViewProps) {
   const showSpinner = useStartupSpinner(loading);
   const waiting = loading || showSpinner;
+  const duplicateClaudeIds = getDuplicateEmailIds(claudeAccounts);
+  const duplicateGrokIds = getDuplicateEmailIds(grokAccounts);
   const visibleCopilotAccounts = getVisibleAccounts(copilotAccounts, pinnedAccounts);
   const visibleCodexAccounts = getVisibleAccounts(codexAccounts, pinnedAccounts);
   const visibleAntigravityAccounts = getVisibleAccounts(antigravityAccounts, pinnedAccounts);
@@ -2594,7 +2524,7 @@ function DashboardView({
   return (
     <PageLayout
       title="Dashboard"
-      contentClassName={`dashboard-view dashboard-view--${viewMode}${waiting ? ' dashboard-view--loading' : ''}`}
+      contentClassName={`dashboard-view${waiting ? ' dashboard-view--loading' : ''}`}
       actions={
         <>
           <button type="button" onClick={onRefreshAll} disabled={waiting || refreshDisabled}>
@@ -2734,6 +2664,7 @@ function DashboardView({
                 <ClaudeUsageCard
                   key={account.id}
                   account={account}
+                  showOrganization={duplicateClaudeIds.has(account.id)}
                   busy={claudeBusy}
                   pinned={pinnedAccounts.has(account.id)}
                   dashboardMode={true}
@@ -2816,6 +2747,7 @@ function DashboardView({
                 <GrokUsageCard
                   key={account.id}
                   account={account}
+                  showOrganization={duplicateGrokIds.has(account.id)}
                   busy={grokBusy}
                   pinned={pinnedAccounts.has(account.id)}
                   dashboardMode={true}
@@ -2861,7 +2793,6 @@ function DashboardView({
 
 interface ProviderAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: GitHubCopilotAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -2876,7 +2807,6 @@ interface ProviderAccountsViewProps {
 
 function ProviderAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -2910,7 +2840,7 @@ function ProviderAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All GitHub Copilot accounts">
+        <section className="accounts-grid" aria-label="All GitHub Copilot accounts">
           {accounts.map((account) => (
             <CopilotUsageCard
               key={account.id}
@@ -2930,7 +2860,6 @@ function ProviderAccountsView({
 
 interface CodexAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: CodexAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -2946,7 +2875,6 @@ interface CodexAccountsViewProps {
 
 function CodexAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -2981,7 +2909,7 @@ function CodexAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All Codex accounts">
+        <section className="accounts-grid" aria-label="All Codex accounts">
           {accounts.map((account) => (
             <CodexUsageCard
               key={account.id}
@@ -3002,7 +2930,6 @@ function CodexAccountsView({
 
 interface AntigravityAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: AntigravityAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -3017,7 +2944,6 @@ interface AntigravityAccountsViewProps {
 
 function AntigravityAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -3051,7 +2977,7 @@ function AntigravityAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All Antigravity accounts">
+        <section className="accounts-grid" aria-label="All Antigravity accounts">
           {accounts.map((account) => (
             <AntigravityUsageCard
               key={account.id}
@@ -3071,7 +2997,6 @@ function AntigravityAccountsView({
 
 interface ClaudeAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: ClaudeAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -3087,7 +3012,6 @@ interface ClaudeAccountsViewProps {
 
 function ClaudeAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -3100,6 +3024,8 @@ function ClaudeAccountsView({
   onReauthenticate,
   onTogglePinnedAccount,
 }: ClaudeAccountsViewProps) {
+  const duplicateIds = getDuplicateEmailIds(accounts);
+
   return (
     <AccountsPageLayout
       loadState={loadState}
@@ -3122,11 +3048,12 @@ function ClaudeAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All Claude accounts">
+        <section className="accounts-grid" aria-label="All Claude accounts">
           {accounts.map((account) => (
             <ClaudeUsageCard
               key={account.id}
               account={account}
+              showOrganization={duplicateIds.has(account.id)}
               busy={busy}
               pinned={pinnedAccounts.has(account.id)}
               onRefresh={() => onRefreshAccount(account.id)}
@@ -3143,7 +3070,6 @@ function ClaudeAccountsView({
 
 interface KiroAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: KiroAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -3158,7 +3084,6 @@ interface KiroAccountsViewProps {
 
 function KiroAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -3192,7 +3117,7 @@ function KiroAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All Kiro accounts">
+        <section className="accounts-grid" aria-label="All Kiro accounts">
           {accounts.map((account) => (
             <KiroUsageCard
               key={account.id}
@@ -3212,7 +3137,6 @@ function KiroAccountsView({
 
 interface GrokAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: GrokAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -3228,7 +3152,6 @@ interface GrokAccountsViewProps {
 
 function GrokAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -3241,6 +3164,8 @@ function GrokAccountsView({
   onReauthenticate,
   onTogglePinnedAccount,
 }: GrokAccountsViewProps) {
+  const duplicateIds = getDuplicateEmailIds(accounts);
+
   return (
     <AccountsPageLayout
       loadState={loadState}
@@ -3263,11 +3188,12 @@ function GrokAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All Grok accounts">
+        <section className="accounts-grid" aria-label="All Grok accounts">
           {accounts.map((account) => (
             <GrokUsageCard
               key={account.id}
               account={account}
+              showOrganization={duplicateIds.has(account.id)}
               busy={busy}
               pinned={pinnedAccounts.has(account.id)}
               onRefresh={() => onRefreshAccount(account.id)}
@@ -3284,7 +3210,6 @@ function GrokAccountsView({
 
 interface OpenCodeGoAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: OpenCodeGoAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -3298,7 +3223,6 @@ interface OpenCodeGoAccountsViewProps {
 
 function OpenCodeGoAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -3331,7 +3255,7 @@ function OpenCodeGoAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All OpenCode Go accounts">
+        <section className="accounts-grid" aria-label="All OpenCode Go accounts">
           {accounts.map((account) => (
             <OpenCodeGoUsageCard
               key={account.id}
@@ -3803,49 +3727,23 @@ function IntegrationsView({
   );
 }
 
-interface CopilotUsageCardProps {
+interface CopilotUsageCardProps extends UsageCardActions {
   account: GitHubCopilotAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
-  onTogglePin: () => void;
 }
 
-function CopilotUsageCard({ account, busy, pinned, dashboardMode = false, onRefresh, onRemove, onTogglePin }: CopilotUsageCardProps) {
+function CopilotUsageCard({ account, ...actions }: CopilotUsageCardProps) {
+  const login = account.githubLogin?.trim();
   const resetText = useMemo(() => formatResetLine(account.usage.allowanceResetAt), [account.usage.allowanceResetAt]);
 
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={GITHUB_COPILOT_ICON} alt="" size="small" />
-            GitHub Copilot
-          </span>
-          <h2>{account.githubEmail || account.githubLogin}</h2>
-          <p>
-            @{account.githubLogin}
-            {account.plan ? ` · ${formatPlan(account.plan)}` : ''}
-          </p>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove GitHub Copilot account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="GitHub Copilot"
+        label={account.githubEmail?.trim() || (login ? `@${login}` : account.githubName)}
+        plan={formatPlan(account.plan)}
+      />
 
       <div className="usage-card__rows">
         <UsageMetricRow
@@ -3880,61 +3778,25 @@ function CopilotUsageCard({ account, busy, pinned, dashboardMode = false, onRefr
   );
 }
 
-interface CodexUsageCardProps {
+interface CodexUsageCardProps extends UsageCardActions {
   account: CodexAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
   onReauthenticate: () => void;
-  onTogglePin: () => void;
 }
 
-export function CodexUsageCard({
-  account,
-  busy,
-  pinned,
-  dashboardMode = false,
-  onRefresh,
-  onRemove,
-  onReauthenticate,
-  onTogglePin,
-}: CodexUsageCardProps) {
+export function CodexUsageCard({ account, onReauthenticate, ...actions }: CodexUsageCardProps) {
   const windows = getCodexWindows(account.quota);
   const { availableLimitResets } = account.quota;
   const showPlaceholder = windows.length === 0 && !account.requiresReauthentication && !account.quotaQueryLastError;
 
   return (
     <article className="usage-card usage-card--codex">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={CODEX_ICON} alt="" size="small" />
-            Codex
-          </span>
-          <h2>{account.email}</h2>
-          <p>
-            {formatCodexAuthMode(account.authMode)}
-            {account.plan ? ` · ${formatCodexPlan(account.plan)}` : ''}
-          </p>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove Codex account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="Codex"
+        label={account.email}
+        plan={account.authMode === 'apikey' ? null : formatCodexPlan(account.plan)}
+      />
 
       <div className="usage-card__rows">
         {windows.map((limit) => (
@@ -3952,7 +3814,7 @@ export function CodexUsageCard({
         {account.requiresReauthentication ? (
           <ReauthenticationAlert
             message={account.quotaQueryLastError ?? 'Codex authorization expired. Reauthenticate to continue.'}
-            busy={busy}
+            busy={actions.busy}
             onReauthenticate={onReauthenticate}
           />
         ) : account.quotaQueryLastError ? (
@@ -3972,60 +3834,25 @@ export function CodexUsageCard({
   );
 }
 
-interface ClaudeUsageCardProps {
+interface ClaudeUsageCardProps extends UsageCardActions {
   account: ClaudeAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
+  showOrganization: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
   onReauthenticate: () => void;
-  onTogglePin: () => void;
 }
 
-function ClaudeUsageCard({
-  account,
-  busy,
-  pinned,
-  dashboardMode = false,
-  onRefresh,
-  onRemove,
-  onReauthenticate,
-  onTogglePin,
-}: ClaudeUsageCardProps) {
+function ClaudeUsageCard({ account, showOrganization, onReauthenticate, ...actions }: ClaudeUsageCardProps) {
   const extraUsageDetail = formatClaudeExtraUsage(account.quota);
 
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={CLAUDE_ICON} alt="" size="small" />
-            Claude
-          </span>
-          <h2>{account.email}</h2>
-          <p>
-            {formatClaudeAuthMode(account.authMode)}
-            {account.planType ? ` · ${formatPlan(account.planType)}` : ''}
-            {account.organizationName ? ` · ${account.organizationName}` : ''}
-          </p>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove Claude account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="Claude"
+        label={account.email?.trim() || account.displayName}
+        plan={formatPlan(account.planType)}
+        organization={showOrganization ? account.organizationName : null}
+      />
 
       <div className="usage-card__rows">
         <ClaudeMetricRow
@@ -4061,7 +3888,7 @@ function ClaudeUsageCard({
       {account.requiresReauthentication ? (
         <ReauthenticationAlert
           message={account.quotaQueryLastError ?? 'Claude Code authorization expired. Reauthenticate to continue.'}
-          busy={busy}
+          busy={actions.busy}
           onReauthenticate={onReauthenticate}
         />
       ) : account.quotaQueryLastError ? (
@@ -4071,49 +3898,24 @@ function ClaudeUsageCard({
   );
 }
 
-interface AntigravityUsageCardProps {
+interface AntigravityUsageCardProps extends UsageCardActions {
   account: AntigravityAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
-  onTogglePin: () => void;
 }
 
-function AntigravityUsageCard({ account, busy, pinned, dashboardMode = false, onRefresh, onRemove, onTogglePin }: AntigravityUsageCardProps) {
+function AntigravityUsageCard({ account, ...actions }: AntigravityUsageCardProps) {
+  // Local imports and OAuth use this placeholder when the profile has no email.
+  const email = account.email === 'unknown@gmail.com' ? null : account.email?.trim();
   const errors = getUniqueAntigravityErrors(account);
 
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={ANTIGRAVITY_ICON} alt="" size="small" />
-            Antigravity
-          </span>
-          <h2>{account.email}</h2>
-          <p>
-            {formatAntigravityAccountLabel(account)}
-            {account.selectedAuthType ? ` · ${formatAntigravityAuthType(account.selectedAuthType)}` : ''}
-          </p>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove Antigravity account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="Antigravity"
+        label={email || account.name}
+        plan={account.planName?.trim() || formatAntigravityTier(account.tierId)}
+      />
 
       <div className="usage-card__groups">
         <AntigravityQuotaGroup
@@ -4193,13 +3995,8 @@ function AntigravityMetricRow({ label, window, resetLabel }: AntigravityMetricRo
   );
 }
 
-interface OpenCodeGoUsageCardProps {
+interface OpenCodeGoUsageCardProps extends UsageCardActions {
   account: OpenCodeGoAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
-  onRemove: () => void;
-  onTogglePin: () => void;
 }
 
 function roundedOpenCodeGoWindow(window: OpenCodeGoWindow) {
@@ -4209,33 +4006,10 @@ function roundedOpenCodeGoWindow(window: OpenCodeGoWindow) {
   };
 }
 
-function OpenCodeGoUsageCard({ account, busy, pinned, dashboardMode = false, onRemove, onTogglePin }: OpenCodeGoUsageCardProps) {
+function OpenCodeGoUsageCard({ account, ...actions }: OpenCodeGoUsageCardProps) {
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={OPENCODE_ICON} alt="" size="small" />
-            OpenCode Go
-          </span>
-          <h2>{account.label}</h2>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove OpenCode Go account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader {...actions} provider="OpenCode Go" label={account.label} />
 
       <div className="usage-card__rows">
         <AntigravityMetricRow
@@ -4252,20 +4026,12 @@ function OpenCodeGoUsageCard({ account, busy, pinned, dashboardMode = false, onR
   );
 }
 
-interface KiroUsageCardProps {
+interface KiroUsageCardProps extends UsageCardActions {
   account: KiroAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
-  onTogglePin: () => void;
 }
 
-function KiroUsageCard({ account, busy, pinned, dashboardMode = false, onRefresh, onRemove, onTogglePin }: KiroUsageCardProps) {
-  const planLabel = getKiroPlanDisplayName(account.planName);
-  const loginProviderText = account.loginProvider ? `Signed in with ${account.loginProvider}` : null;
-
+function KiroUsageCard({ account, ...actions }: KiroUsageCardProps) {
   const creditsTotal = account.creditsTotal ?? 0;
   const creditsUsed = account.creditsUsed ?? 0;
   const creditsLeft = Math.max(0, creditsTotal - creditsUsed);
@@ -4276,34 +4042,12 @@ function KiroUsageCard({ account, busy, pinned, dashboardMode = false, onRefresh
 
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={KIRO_ICON} alt="" size="small" />
-            Kiro
-          </span>
-          <h2>{account.email}</h2>
-          <p>
-            <span className="plan-badge">KIRO {planLabel}</span>
-            {loginProviderText ? <> · {loginProviderText}</> : null}
-          </p>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove Kiro account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="Kiro"
+        label={account.email}
+        plan={getKiroPlanDisplayName(account.planName)}
+      />
 
       <div className="usage-card__rows">
         <KiroMetricRow
@@ -4453,15 +4197,17 @@ function BrandIcon({ src, alt, size = 'default' }: BrandIconProps) {
   return <img className={`brand-icon brand-icon--${size}`} src={src} alt={alt} />;
 }
 
-function formatPlan(plan: string) {
+function formatPlan(plan?: string | null) {
+  if (!plan) return null;
   const lower = plan.toLowerCase();
   if (lower.includes('individual')) return 'Pro';
   if (lower.includes('pro_plus') || lower.includes('pro+')) return 'Pro+';
   return plan.replace(/_/g, ' ');
 }
 
-function formatCodexPlan(plan: string) {
-  switch (plan.toLowerCase()) {
+function formatCodexPlan(plan?: string | null) {
+  switch (plan?.trim().toLowerCase()) {
+    case 'api key': return null;
     case 'prolite': return 'Pro Lite';
     case 'team': return 'Team';
     case 'plus': return 'Plus';
@@ -4469,14 +4215,6 @@ function formatCodexPlan(plan: string) {
     case 'free': return 'Free';
     default: return formatPlan(plan);
   }
-}
-
-function formatCodexAuthMode(authMode: string) {
-  return authMode === 'apikey' ? 'API key' : 'OAuth';
-}
-
-function formatClaudeAuthMode(authMode: string) {
-  return authMode === 'oauth' ? 'OAuth' : authMode;
 }
 
 function formatClaudeExtraUsage(quota: ClaudeQuotaSummary) {
@@ -4488,18 +4226,6 @@ function formatClaudeExtraUsage(quota: ClaudeQuotaSummary) {
 
 function formatCurrencyCents(cents: number) {
   return `$${(cents / 100).toFixed(2)}`;
-}
-
-function formatAntigravityAuthType(authType: string) {
-  return authType.replace(/^oauth-/, '').replace(/-/g, ' ');
-}
-
-function formatAntigravityAccountLabel(account: AntigravityAccountSummary) {
-  return (
-    account.planName ||
-    formatAntigravityTier(account.tierId) ||
-    (account.source === 'oauth' ? 'OAuth account' : 'Local account')
-  );
 }
 
 function formatAntigravityTier(tierId?: string | null) {
@@ -4578,23 +4304,14 @@ function formatCursorResetDate(seconds?: number | null) {
   return `Reset: ${month}/${day}/${year} ${pad(hours)}:${minutes} ${ampm}`;
 }
 
-interface GrokUsageCardProps {
+interface GrokUsageCardProps extends UsageCardActions {
   account: GrokAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
+  showOrganization: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
   onReauthenticate: () => void;
-  onTogglePin: () => void;
 }
 
-function GrokUsageCard({ account, busy, pinned, dashboardMode = false, onRemove, onReauthenticate, onTogglePin }: GrokUsageCardProps) {
-  const planLabel = useMemo(
-    () => getGrokPlanDisplayName(account.plan, account.tier),
-    [account.plan, account.tier],
-  );
-
+function GrokUsageCard({ account, showOrganization, onReauthenticate, ...actions }: GrokUsageCardProps) {
   const monthlyLimit = account.quota.monthlyLimit ?? 0;
   const monthlyUsed = account.quota.monthlyUsed ?? 0;
   const monthlyPercent = monthlyLimit > 0 ? Math.max(0, Math.min(100, Math.round((monthlyUsed / monthlyLimit) * 100))) : 0;
@@ -4603,39 +4320,15 @@ function GrokUsageCard({ account, busy, pinned, dashboardMode = false, onRemove,
   const onDemandUsed = account.quota.onDemandUsed ?? 0;
   const onDemandPercent = onDemandCap > 0 ? Math.max(0, Math.min(100, Math.round((onDemandUsed / onDemandCap) * 100))) : 0;
 
-  const scopeLine = account.teamName ?? account.organizationName ?? null;
-
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <span className="usage-card__provider">
-            <BrandIcon src={GROK_ICON} alt="" size="small" />
-            Grok
-          </span>
-          <h2>{account.email || account.displayName || 'Grok Account'}</h2>
-          <p>
-            {planLabel}
-            {scopeLine ? ` · ${scopeLine}` : ''}
-            {account.hasGrokCodeAccess ? ' · Grok Code' : ''}
-          </p>
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove Grok account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="Grok"
+        label={account.email?.trim() || account.displayName}
+        plan={getGrokPlanDisplayName(account.plan, account.tier)}
+        organization={showOrganization ? account.teamName?.trim() || account.organizationName : null}
+      />
 
       <div className="usage-card__rows">
         <CodexMetricRow
@@ -4685,7 +4378,7 @@ function GrokUsageCard({ account, busy, pinned, dashboardMode = false, onRemove,
       {account.requiresReauthentication ? (
         <ReauthenticationAlert
           message={account.quotaQueryLastError ?? 'Grok authorization is no longer valid. Reconnect Grok to continue.'}
-          busy={busy}
+          busy={actions.busy}
           onReauthenticate={onReauthenticate}
         />
       ) : account.quotaQueryLastError ? (
@@ -4695,18 +4388,12 @@ function GrokUsageCard({ account, busy, pinned, dashboardMode = false, onRemove,
   );
 }
 
-export interface CursorUsageCardProps {
+export interface CursorUsageCardProps extends UsageCardActions {
   account: CursorAccountSummary;
-  busy: boolean;
-  pinned: boolean;
-  dashboardMode?: boolean;
   onRefresh: () => void;
-  onRemove: () => void;
-  onTogglePin: () => void;
 }
 
-export function CursorUsageCard({ account, busy, pinned, dashboardMode = false, onRefresh, onRemove, onTogglePin }: CursorUsageCardProps) {
-  const badge = useMemo(() => getCursorPlanBadge(account.membershipType), [account.membershipType]);
+export function CursorUsageCard({ account, ...actions }: CursorUsageCardProps) {
   const resetText = useMemo(() => formatCursorResetDate(account.billingCycleEnd), [account.billingCycleEnd]);
 
   const totalPercent = account.totalPercent ?? 0;
@@ -4723,35 +4410,12 @@ export function CursorUsageCard({ account, busy, pinned, dashboardMode = false, 
 
   return (
     <article className="usage-card">
-      <div className="usage-card__header">
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <BrandIcon src={CURSOR_ICON} alt="" size="small" />
-            <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600 }}>{account.email || 'Cursor Account'}</h2>
-            <span className="plan-badge" style={{ marginLeft: '4px' }}>{badge}</span>
-          </div>
-          {account.authId ? (
-            <p style={{ marginTop: '10px', fontSize: '0.8rem', color: 'var(--subtle)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '300px' }}>
-              Auth ID: {account.authId}
-            </p>
-          ) : null}
-        </div>
-        <div className="button-row usage-card__actions">
-          {(!dashboardMode || pinned) ? (
-            <button
-              type="button"
-              className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
-              onClick={onTogglePin}
-              aria-label={pinned ? 'Unpin account from dashboard' : 'Pin account to dashboard'}
-            >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
-            </button>
-          ) : null}
-          <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove Cursor account">
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+      <UsageCardHeader
+        {...actions}
+        provider="Cursor"
+        label={account.email}
+        plan={getCursorPlanBadge(account.membershipType)}
+      />
 
       <div className="usage-card__rows">
         <UsageMetric label="Total Usage" usedPercent={totalPercent} meta={[resetText]} />
@@ -4772,7 +4436,6 @@ export function CursorUsageCard({ account, busy, pinned, dashboardMode = false, 
 
 export interface CursorAccountsViewProps {
   loadState: ProviderLoadState;
-  viewMode: ViewMode;
   accounts: CursorAccountSummary[];
   busy: boolean;
   error: string | null;
@@ -4787,7 +4450,6 @@ export interface CursorAccountsViewProps {
 
 export function CursorAccountsView({
   loadState,
-  viewMode,
   accounts,
   busy,
   error,
@@ -4821,7 +4483,7 @@ export function CursorAccountsView({
           </button>
         </div>
       ) : (
-        <section className={`accounts-grid accounts-grid--${viewMode}`} aria-label="All Cursor accounts">
+        <section className="accounts-grid" aria-label="All Cursor accounts">
           {accounts.map((account) => (
             <CursorUsageCard
               key={account.id}

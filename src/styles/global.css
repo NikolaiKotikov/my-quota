@@ -391,7 +391,7 @@ code {
   transform: rotate(180deg);
 }
 
-.provider-section h2 {
+.provider-section__header h2 {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -405,6 +405,10 @@ code {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   padding: 10px;
+}
+
+.dashboard-grid > .usage-card:only-child {
+  grid-column: 1 / -1;
 }
 
 .usage-card,
@@ -431,22 +435,28 @@ code {
   gap: 16px;
 }
 
-.usage-card__provider {
-  display: inline-flex;
+.usage-card__identity {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-self: start;
+  min-width: 0;
+  min-height: 34px;
+  overflow-wrap: anywhere;
+}
+
+.usage-card__title {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 760;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  gap: 4px 12px;
 }
 
 .usage-card h2 {
-  margin: 12px 0 0;
-  font-size: 1.12rem;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
   line-height: 1.2;
-  overflow-wrap: anywhere;
 }
 
 .usage-card p {
@@ -518,13 +528,18 @@ code {
   white-space: normal;
 }
 
+.usage-card__actions {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
 .usage-card__actions button {
   width: 34px;
   padding: 0;
 }
 
 .plan-badge {
-  display: inline-block;
+  max-width: 100%;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -533,7 +548,6 @@ code {
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent);
-  vertical-align: middle;
 }
 
 .usage-card__rows {
@@ -1050,329 +1064,6 @@ code {
   gap: 14px;
 }
 
-.accounts-grid--compact {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-}
-
-.accounts-grid--compact .usage-card {
-  gap: 10px;
-  padding: 12px;
-}
-
-.accounts-grid--compact .usage-card__header {
-  gap: 10px;
-}
-
-.accounts-grid--compact .usage-card__provider {
-  font-size: 0.7rem;
-}
-
-.accounts-grid--compact .usage-card h2 {
-  margin-top: 8px;
-  font-size: 0.98rem;
-}
-
-.accounts-grid--compact .usage-card p {
-  font-size: 0.76rem;
-}
-
-.accounts-grid--compact .usage-card__rows,
-.accounts-grid--compact .usage-card__groups,
-.accounts-grid--compact .usage-card__group {
-  gap: 10px;
-}
-
-.accounts-grid--compact .usage-card__group + .usage-card__group {
-  padding-top: 12px;
-}
-
-.accounts-grid--compact .usage-metric__line {
-  font-size: 0.76rem;
-}
-
-.accounts-grid--compact .usage-metric__line strong {
-  font-size: 0.8rem;
-}
-
-.accounts-grid--compact .usage-metric__bar {
-  height: 3px;
-}
-
-.accounts-grid--list {
-  grid-template-columns: 1fr;
-}
-
-.accounts-grid--list .usage-card {
-  grid-template-columns: minmax(220px, 28%) minmax(0, 1fr) auto;
-  gap: 12px;
-  padding: 10px 12px;
-}
-
-.accounts-grid--list .usage-card__header {
-  display: contents;
-}
-
-.accounts-grid--list .usage-card__header > :first-child {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.accounts-grid--list .usage-card__actions {
-  grid-column: 3;
-  grid-row: 1;
-  align-self: start;
-  justify-self: end;
-}
-
-.accounts-grid--list .usage-card h2 {
-  margin-top: 6px;
-  font-size: 1rem;
-}
-
-.accounts-grid--list .usage-card__rows,
-.accounts-grid--list .usage-card__groups {
-  grid-column: 2;
-  grid-row: 1;
-  gap: 7px;
-}
-
-.accounts-grid--list .usage-card > .usage-card__error,
-.accounts-grid--list .usage-card > .reauthentication-alert {
-  grid-column: 2 / 4;
-}
-
-.accounts-grid--list .usage-card__group {
-  gap: 7px;
-}
-
-.accounts-grid--list .usage-card__group + .usage-card__group {
-  padding-top: 10px;
-}
-
-.accounts-grid--list .usage-metric {
-  grid-template-columns: minmax(135px, 180px) minmax(120px, 1fr) minmax(130px, max-content);
-  align-items: center;
-  gap: 8px;
-}
-
-.accounts-grid--list .usage-metric__line {
-  gap: 8px;
-}
-
-.accounts-grid--list .usage-metric__bar {
-  height: 3px;
-}
-
-.accounts-grid--list .usage-metric__meta {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.dashboard-view--compact .dashboard-providers {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 12px;
-}
-
-.dashboard-view--compact .provider-section__header {
-  gap: 10px;
-  padding-inline: 12px;
-}
-
-.dashboard-view--compact .provider-section h2 {
-  font-size: 0.92rem;
-}
-
-.dashboard-view--compact .dashboard-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  align-items: start;
-  gap: 8px;
-  padding: 8px;
-}
-
-.dashboard-grid > .usage-card:only-child {
-  grid-column: 1 / -1;
-}
-
-.dashboard-view--compact .dashboard-grid > .usage-card:only-child {
-  min-height: 100%;
-}
-
-.dashboard-view--compact .usage-card {
-  gap: 9px;
-  padding: 10px;
-}
-
-.dashboard-view--compact .usage-card__header {
-  gap: 8px;
-}
-
-.dashboard-view--compact .usage-card__provider {
-  gap: 6px;
-  font-size: 0.68rem;
-}
-
-.dashboard-view--compact .usage-card h2 {
-  margin-top: 7px;
-  font-size: 0.9rem;
-}
-
-.dashboard-view--compact .usage-card p {
-  font-size: 0.72rem;
-}
-
-.dashboard-view--compact .usage-card__rows,
-.dashboard-view--compact .usage-card__groups,
-.dashboard-view--compact .usage-card__group {
-  gap: 8px;
-}
-
-.dashboard-view--compact .usage-card__group {
-  padding-block: 0 4px;
-}
-
-.dashboard-view--compact .usage-card__group + .usage-card__group {
-  padding-top: 9px;
-}
-
-.dashboard-view--compact .usage-card__group h3 {
-  font-size: 0.82rem;
-}
-
-.dashboard-view--compact .usage-metric {
-  gap: 5px;
-}
-
-.dashboard-view--compact .usage-metric__line {
-  gap: 8px;
-  font-size: 0.72rem;
-}
-
-.dashboard-view--compact .usage-metric__line strong {
-  font-size: 0.76rem;
-}
-
-.dashboard-view--compact .usage-metric__bar {
-  height: 3px;
-}
-
-.dashboard-view--compact .usage-metric__meta {
-  font-size: 0.68rem;
-}
-
-.dashboard-view--list .dashboard-providers {
-  gap: 10px;
-}
-
-.dashboard-view--list .provider-section {
-  align-content: start;
-}
-
-.dashboard-view--list .dashboard-grid {
-  grid-template-columns: 1fr;
-  gap: 8px;
-  padding: 8px;
-}
-
-.dashboard-view--list .provider-section__header {
-  align-items: center;
-  padding-inline: 12px;
-}
-
-.dashboard-view--list .usage-card {
-  grid-template-columns: minmax(220px, 28%) minmax(0, 1fr) auto;
-  gap: 12px;
-  padding: 10px 12px;
-}
-
-.dashboard-view--list .usage-card__header {
-  display: contents;
-}
-
-.dashboard-view--list .usage-card__header > :first-child {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.dashboard-view--list .usage-card__actions {
-  grid-column: 3;
-  grid-row: 1;
-  align-self: start;
-  justify-self: end;
-}
-
-.dashboard-view--list .usage-card h2 {
-  margin-top: 6px;
-  font-size: 0.98rem;
-}
-
-.dashboard-view--list .usage-card__rows,
-.dashboard-view--list .usage-card__groups {
-  grid-column: 2;
-  grid-row: 1;
-  gap: 7px;
-}
-
-.dashboard-view--list .usage-card > .usage-card__error,
-.dashboard-view--list .usage-card > .reauthentication-alert {
-  grid-column: 2 / 4;
-}
-
-.dashboard-view--list .usage-card__group {
-  gap: 7px;
-}
-
-.dashboard-view--list .usage-card__group + .usage-card__group {
-  padding-top: 9px;
-}
-
-.dashboard-view--list .usage-metric {
-  grid-template-columns: minmax(135px, 180px) minmax(120px, 1fr) minmax(130px, max-content);
-  align-items: center;
-  gap: 8px;
-}
-
-.dashboard-view--list .usage-metric__line {
-  gap: 8px;
-}
-
-.dashboard-view--list .usage-metric__bar {
-  height: 3px;
-}
-
-.dashboard-view--list .usage-metric__meta {
-  text-align: right;
-  white-space: nowrap;
-}
-
-@media (min-width: 901px) {
-  :is(.accounts-grid--list, .dashboard-view--list) .usage-card--codex {
-    grid-template-rows: auto;
-  }
-
-  :is(.accounts-grid--list, .dashboard-view--list) .usage-card--codex .usage-card__rows {
-    container: codex-rows / inline-size;
-  }
-
-  :where(.accounts-grid--list, .dashboard-view--list) .usage-card--codex .usage-metric__meta {
-    grid-column: -2 / -1;
-    white-space: normal;
-  }
-}
-
-@container codex-rows (max-width: 560px) {
-  .usage-card--codex .usage-metric {
-    grid-template-columns: 190px 1fr;
-    row-gap: 4px;
-  }
-
-  .usage-card--codex .usage-metric__meta {
-    grid-column: 1 / -1;
-  }
-}
-
 .integration-list {
   display: grid;
   gap: 10px;
@@ -1435,10 +1126,6 @@ code {
     grid-template-columns: 1fr;
   }
 
-  .dashboard-view--compact .dashboard-providers {
-    grid-template-columns: 1fr;
-  }
-
   .accounts-grid {
     grid-template-columns: 1fr;
   }
@@ -1452,65 +1139,6 @@ code {
   }
 }
 
-@media (min-width: 1041px) and (max-width: 1500px) {
-  .dashboard-view--compact .dashboard-providers {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .dashboard-view--list .usage-card,
-  .accounts-grid--list .usage-card {
-    grid-template-columns: 1fr;
-  }
-
-  .dashboard-view--list .usage-card__header,
-  .accounts-grid--list .usage-card__header {
-    display: flex;
-  }
-
-  .dashboard-view--list .usage-card__header > :first-child,
-  .dashboard-view--list .usage-card__actions,
-  .dashboard-view--list .usage-card__rows,
-  .dashboard-view--list .usage-card__groups,
-  .dashboard-view--list .usage-card > .usage-card__error,
-  .dashboard-view--list .usage-card > .reauthentication-alert,
-  .accounts-grid--list .usage-card__header > :first-child,
-  .accounts-grid--list .usage-card__actions,
-  .accounts-grid--list .usage-card__rows,
-  .accounts-grid--list .usage-card__groups,
-  .accounts-grid--list .usage-card > .usage-card__error,
-  .accounts-grid--list .usage-card > .reauthentication-alert {
-    grid-column: auto;
-    grid-row: auto;
-  }
-
-  .dashboard-view--list .usage-card__actions,
-  .accounts-grid--list .usage-card__actions {
-    align-self: auto;
-    justify-self: auto;
-  }
-
-  .dashboard-view--list .usage-card__rows,
-  .dashboard-view--list .usage-card__groups,
-  .accounts-grid--list .usage-card__rows,
-  .accounts-grid--list .usage-card__groups {
-    grid-column: auto;
-  }
-
-  .dashboard-view--list .usage-metric,
-  .accounts-grid--list .usage-metric {
-    grid-template-columns: 1fr;
-    gap: 6px;
-  }
-
-  .dashboard-view--list .usage-metric__meta,
-  .accounts-grid--list .usage-metric__meta {
-    text-align: left;
-    white-space: normal;
-  }
-}
-
 @media (max-width: 720px) {
   .content {
     --page-padding: 16px;
@@ -1520,7 +1148,6 @@ code {
     padding-bottom: 34px;
   }
 
-  .usage-card__header,
   .provider-section__header {
     align-items: flex-start;
     flex-direction: column;
