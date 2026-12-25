@@ -235,22 +235,6 @@ function storeProviderOrder(value: ProviderKey[]) {
   }
 }
 
-function moveProvider(order: ProviderKey[], provider: ProviderKey, direction: -1 | 1) {
-  const currentIndex = order.indexOf(provider);
-  const nextIndex = currentIndex + direction;
-  if (currentIndex < 0 || nextIndex < 0 || nextIndex >= order.length) return order;
-
-  const nextOrder = [...order];
-  const [item] = nextOrder.splice(currentIndex, 1);
-  nextOrder.splice(nextIndex, 0, item);
-  return nextOrder;
-}
-
-function getProviderOrderIndex(order: ProviderKey[], provider: ProviderKey) {
-  const index = order.indexOf(provider);
-  return index === -1 ? DEFAULT_PROVIDER_ORDER.indexOf(provider) : index;
-}
-
 function readStoredPinnedAccounts(): Set<string> {
   try {
     const stored = JSON.parse(window.localStorage.getItem(PINNED_ACCOUNTS_KEY) ?? '[]') as unknown;
@@ -610,6 +594,7 @@ export function App() {
 
   const providers = { githubCopilot: copilot, codex, antigravity, claude, kiro, cursor, grok, opencodeGo: openCodeGo };
   const providerList = Object.values(providers);
+  const connectedProviderOrder = providerOrder.filter((key) => providers[key].accounts.length > 0);
   const refreshable = providerList.filter((provider) => provider.accounts.length > 0 && !provider.busy);
   const loading = providerList.some((provider) => provider.loading);
   const failures = PROVIDERS.filter(({ key }) => providers[key].loadError !== null)
@@ -1548,6 +1533,19 @@ export function App() {
     }
   }
 
+  function moveProvider(provider: ProviderKey, direction: -1 | 1) {
+    const index = connectedProviderOrder.indexOf(provider);
+    const neighbor = connectedProviderOrder[index + direction];
+    if (index < 0 || !neighbor) return;
+
+    // Swap the two connected providers in place so disconnected ones keep their positions.
+    setProviderOrder((order) => order.map((key) => {
+      if (key === provider) return neighbor;
+      if (key === neighbor) return provider;
+      return key;
+    }));
+  }
+
   function toggleHiddenProvider(provider: ProviderKey) {
     setHiddenProviders((prev) => {
       const next = new Set(prev);
@@ -1666,7 +1664,7 @@ export function App() {
               failures={failures}
               onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
               refreshDisabled={refreshable.length === 0}
-              providerOrder={providerOrder}
+              providerOrder={connectedProviderOrder}
               pinnedAccounts={pinnedAccounts}
               hiddenProviders={hiddenProviders}
               onTogglePinnedAccount={togglePinnedAccount}
@@ -1738,13 +1736,13 @@ export function App() {
               usageDisplayMode={usageDisplayMode}
               autoRefreshEnabled={autoRefreshEnabled}
               autoRefreshIntervalSeconds={autoRefreshIntervalSeconds}
-              providerOrder={providerOrder}
+              providerOrder={connectedProviderOrder}
               hiddenProviders={hiddenProviders}
               onThemeModeChange={setThemeMode}
               onUsageDisplayModeChange={setUsageDisplayMode}
               onAutoRefreshEnabledChange={setAutoRefreshEnabled}
               onAutoRefreshIntervalSecondsChange={(value) => setAutoRefreshIntervalSeconds(clampAutoRefreshIntervalSeconds(value))}
-              onMoveProvider={(provider, direction) => setProviderOrder((order) => moveProvider(order, provider, direction))}
+              onMoveProvider={moveProvider}
               onToggleHiddenProvider={toggleHiddenProvider}
               onExportSafeAccountSummaries={exportSafeAccountSummaries}
               notificationsEnabled={notificationsEnabled}
@@ -1987,6 +1985,8 @@ function SettingsView({
   onNotificationsEnabledChange,
   onNotificationThresholdChange,
 }: SettingsViewProps) {
+  const showDashboardOrder = accountStatus !== 'loading' && providerOrder.length > 1;
+
   return (
     <PageLayout title="Settings">
       <section className="settings-grid" aria-label="Settings sections">
@@ -1997,7 +1997,11 @@ function SettingsView({
             </div>
             <div>
               <h2>Appearance</h2>
-              <p>Customize the theme, usage display, and dashboard order.</p>
+              <p>
+                {showDashboardOrder
+                  ? 'Customize the theme, usage display, and dashboard order.'
+                  : 'Customize the theme and usage display.'}
+              </p>
             </div>
           </div>
 
@@ -2014,17 +2018,21 @@ function SettingsView({
                 onChange={onUsageDisplayModeChange}
               />
             </SettingsControlRow>
-            <SettingsControlRow label="Dashboard order">
-              <ProviderOrderControl
-                providerOrder={providerOrder}
-                hiddenProviders={hiddenProviders}
-                onMoveProvider={onMoveProvider}
-                onToggleHiddenProvider={onToggleHiddenProvider}
-              />
-            </SettingsControlRow>
-            <div className="settings-hint">
-              Pin accounts from any provider's accounts page to choose which appear on the dashboard.
-            </div>
+            {showDashboardOrder && (
+              <>
+                <SettingsControlRow label="Dashboard order">
+                  <ProviderOrderControl
+                    providerOrder={providerOrder}
+                    hiddenProviders={hiddenProviders}
+                    onMoveProvider={onMoveProvider}
+                    onToggleHiddenProvider={onToggleHiddenProvider}
+                  />
+                </SettingsControlRow>
+                <div className="settings-hint">
+                  Pin accounts from any provider's accounts page to choose which appear on the dashboard.
+                </div>
+              </>
+            )}
           </div>
         </article>
 
@@ -2498,15 +2506,11 @@ function DashboardView({
   const visibleGrokAccounts = getVisibleAccounts(grokAccounts, pinnedAccounts);
   const visibleOpenCodeGoAccounts = getVisibleAccounts(openCodeGoAccounts, pinnedAccounts);
   const [collapsedProviders, setCollapsedProviders] = useState<Set<ProviderKey>>(() => readStoredCollapsedProviders());
-  const hasAccounts =
-    copilotAccounts.length > 0 ||
-    codexAccounts.length > 0 ||
-    antigravityAccounts.length > 0 ||
-    claudeAccounts.length > 0 ||
-    kiroAccounts.length > 0 ||
-    cursorAccounts.length > 0 ||
-    grokAccounts.length > 0 ||
-    openCodeGoAccounts.length > 0;
+  const hasAccounts = providerOrder.length > 0;
+
+  function isProviderVisible(key: ProviderKey) {
+    return providerOrder.includes(key) && (providerOrder.length === 1 || !hiddenProviders.has(key));
+  }
 
   useEffect(() => {
     storeCollapsedProviders(collapsedProviders);
@@ -2566,12 +2570,12 @@ function DashboardView({
       )}
       {!waiting && hasAccounts && (
         <div className="dashboard-providers">
-          {copilotAccounts.length > 0 && !hiddenProviders.has('githubCopilot') ? (
+          {isProviderVisible('githubCopilot') ? (
             <ProviderSection
               titleId="github-copilot-section-title"
               iconSrc={GITHUB_COPILOT_ICON}
               title="GitHub Copilot"
-              order={getProviderOrderIndex(providerOrder, 'githubCopilot')}
+              order={providerOrder.indexOf('githubCopilot')}
               collapsed={collapsedProviders.has('githubCopilot')}
               refreshDisabled={copilotBusy || copilotAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('githubCopilot')}
@@ -2593,12 +2597,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {codexAccounts.length > 0 && !hiddenProviders.has('codex') ? (
+          {isProviderVisible('codex') ? (
             <ProviderSection
               titleId="codex-section-title"
               iconSrc={CODEX_ICON}
               title="Codex"
-              order={getProviderOrderIndex(providerOrder, 'codex')}
+              order={providerOrder.indexOf('codex')}
               collapsed={collapsedProviders.has('codex')}
               refreshDisabled={codexBusy || codexAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('codex')}
@@ -2621,12 +2625,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {antigravityAccounts.length > 0 && !hiddenProviders.has('antigravity') ? (
+          {isProviderVisible('antigravity') ? (
             <ProviderSection
               titleId="antigravity-section-title"
               iconSrc={ANTIGRAVITY_ICON}
               title="Antigravity"
-              order={getProviderOrderIndex(providerOrder, 'antigravity')}
+              order={providerOrder.indexOf('antigravity')}
               collapsed={collapsedProviders.has('antigravity')}
               refreshDisabled={antigravityBusy || antigravityAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('antigravity')}
@@ -2648,12 +2652,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {claudeAccounts.length > 0 && !hiddenProviders.has('claude') ? (
+          {isProviderVisible('claude') ? (
             <ProviderSection
               titleId="claude-section-title"
               iconSrc={CLAUDE_ICON}
               title="Claude"
-              order={getProviderOrderIndex(providerOrder, 'claude')}
+              order={providerOrder.indexOf('claude')}
               collapsed={collapsedProviders.has('claude')}
               refreshDisabled={claudeBusy || claudeAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('claude')}
@@ -2677,12 +2681,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {kiroAccounts.length > 0 && !hiddenProviders.has('kiro') ? (
+          {isProviderVisible('kiro') ? (
             <ProviderSection
               titleId="kiro-section-title"
               iconSrc={KIRO_ICON}
               title="Kiro"
-              order={getProviderOrderIndex(providerOrder, 'kiro')}
+              order={providerOrder.indexOf('kiro')}
               collapsed={collapsedProviders.has('kiro')}
               refreshDisabled={kiroBusy || kiroAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('kiro')}
@@ -2704,12 +2708,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {cursorAccounts.length > 0 && !hiddenProviders.has('cursor') ? (
+          {isProviderVisible('cursor') ? (
             <ProviderSection
               titleId="cursor-section-title"
               iconSrc={CURSOR_ICON}
               title="Cursor"
-              order={getProviderOrderIndex(providerOrder, 'cursor')}
+              order={providerOrder.indexOf('cursor')}
               collapsed={collapsedProviders.has('cursor')}
               refreshDisabled={cursorBusy || cursorAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('cursor')}
@@ -2731,12 +2735,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {grokAccounts.length > 0 && !hiddenProviders.has('grok') ? (
+          {isProviderVisible('grok') ? (
             <ProviderSection
               titleId="grok-section-title"
               iconSrc={GROK_ICON}
               title="Grok"
-              order={getProviderOrderIndex(providerOrder, 'grok')}
+              order={providerOrder.indexOf('grok')}
               collapsed={collapsedProviders.has('grok')}
               refreshDisabled={grokBusy || grokAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('grok')}
@@ -2760,12 +2764,12 @@ function DashboardView({
             </ProviderSection>
           ) : null}
 
-          {openCodeGoAccounts.length > 0 && !hiddenProviders.has('opencodeGo') ? (
+          {isProviderVisible('opencodeGo') ? (
             <ProviderSection
               titleId="opencode-go-section-title"
               iconSrc={OPENCODE_ICON}
               title="OpenCode Go"
-              order={getProviderOrderIndex(providerOrder, 'opencodeGo')}
+              order={providerOrder.indexOf('opencodeGo')}
               collapsed={collapsedProviders.has('opencodeGo')}
               refreshDisabled={openCodeGoBusy || openCodeGoAccounts.length === 0}
               onToggleCollapsed={() => toggleCollapsedProvider('opencodeGo')}
