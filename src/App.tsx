@@ -5,7 +5,6 @@ import {
 } from '@tauri-apps/plugin-notification';
 import { openExternalUrl } from './data/externalOpen';
 import {
-  ArrowLeft,
   ArrowDown,
   ArrowUp,
   Bell,
@@ -32,6 +31,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { OpenCodeGoKeyForm } from './components/OpenCodeGoKeyForm';
+import { AccountsPageLayout, PageLayout } from './components/PageLayout';
 import { ReauthenticationAlert } from './components/ReauthenticationAlert';
 import { UsageDisplayControl } from './components/UsageDisplayControl';
 import { UsageDisplayContext, UsageMetric, usedPercentOf } from './components/UsageMetric';
@@ -2172,12 +2172,7 @@ function SettingsView({
   onNotificationThresholdChange,
 }: SettingsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Settings"
-        description="App preferences, safe data export, and future appearance controls."
-      />
-
+    <PageLayout title="Settings">
       <section className="settings-grid" aria-label="Settings sections">
         <article className="settings-section">
           <div className="settings-section__header">
@@ -2355,7 +2350,7 @@ function SettingsView({
           </div>
         </article>
       </section>
-    </div>
+    </PageLayout>
   );
 }
 
@@ -2736,46 +2731,44 @@ function DashboardView({
   }
 
   return (
-    <div className={`page-stack dashboard-view dashboard-view--${viewMode}`}>
-      <PageHeader
-        title="Dashboard"
-        description=""
-        action={
-          <div className="button-row">
-            <button
-              type="button"
-              onClick={() => {
-                onRefreshAllCopilot();
-                onRefreshAllCodex();
-                onRefreshAllAntigravity();
-                onRefreshAllClaude();
-                onRefreshAllKiro();
-                onRefreshAllCursor();
-                onRefreshAllGrok();
-                onRefreshAllOpenCodeGo();
-              }}
-              disabled={
-                (copilotBusy || copilotAccounts.length === 0) &&
-                (codexBusy || codexAccounts.length === 0) &&
-                (antigravityBusy || antigravityAccounts.length === 0) &&
-                (claudeBusy || claudeAccounts.length === 0) &&
-                (kiroBusy || kiroAccounts.length === 0) &&
-                (cursorBusy || cursorAccounts.length === 0) &&
-                (grokBusy || grokAccounts.length === 0) &&
-                (openCodeGoBusy || openCodeGoAccounts.length === 0)
-              }
-            >
-              <RefreshCcw size={15} />
-              Refresh
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
+    <PageLayout
+      title="Dashboard"
+      contentClassName={`dashboard-view dashboard-view--${viewMode}`}
+      actions={
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              onRefreshAllCopilot();
+              onRefreshAllCodex();
+              onRefreshAllAntigravity();
+              onRefreshAllClaude();
+              onRefreshAllKiro();
+              onRefreshAllCursor();
+              onRefreshAllGrok();
+              onRefreshAllOpenCodeGo();
+            }}
+            disabled={
+              (copilotBusy || copilotAccounts.length === 0) &&
+              (codexBusy || codexAccounts.length === 0) &&
+              (antigravityBusy || antigravityAccounts.length === 0) &&
+              (claudeBusy || claudeAccounts.length === 0) &&
+              (kiroBusy || kiroAccounts.length === 0) &&
+              (cursorBusy || cursorAccounts.length === 0) &&
+              (grokBusy || grokAccounts.length === 0) &&
+              (openCodeGoBusy || openCodeGoAccounts.length === 0)
+            }
+          >
+            <RefreshCcw size={15} />
+            Refresh
+          </button>
+          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
+            <Plus size={15} />
+            Add account
+          </button>
+        </>
+      }
+    >
       {copilotError ? <p className="account-panel__error">{copilotError}</p> : null}
       {codexError ? <p className="account-panel__error">{codexError}</p> : null}
       {antigravityError ? <p className="account-panel__error">{antigravityError}</p> : null}
@@ -3016,7 +3009,7 @@ function DashboardView({
           ) : null}
         </div>
       )}
-    </div>
+    </PageLayout>
   );
 }
 
@@ -3048,41 +3041,15 @@ function ProviderAccountsView({
   onTogglePinnedAccount,
 }: ProviderAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="GitHub Copilot Accounts"
-        description="All connected Copilot accounts, with the same usage details shown on the dashboard."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="GitHub Copilot account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>GitHub Copilot</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="GitHub Copilot"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={GITHUB_COPILOT_ICON} alt="" size="large" />
@@ -3108,7 +3075,7 @@ function ProviderAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3142,41 +3109,15 @@ function CodexAccountsView({
   onTogglePinnedAccount,
 }: CodexAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Codex Accounts"
-        description="Imported local Codex accounts with safe quota summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="Codex account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>Codex</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="Codex"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={CODEX_ICON} alt="" size="large" />
@@ -3203,7 +3144,7 @@ function CodexAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3235,41 +3176,15 @@ function AntigravityAccountsView({
   onTogglePinnedAccount,
 }: AntigravityAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Antigravity Accounts"
-        description="Imported local Antigravity accounts with safe quota summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="Antigravity account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>Antigravity</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="Antigravity"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={ANTIGRAVITY_ICON} alt="" size="large" />
@@ -3295,7 +3210,7 @@ function AntigravityAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3329,41 +3244,15 @@ function ClaudeAccountsView({
   onTogglePinnedAccount,
 }: ClaudeAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Claude Accounts"
-        description="Connected Claude Code OAuth accounts with safe usage summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="Claude account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>Claude</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="Claude"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={CLAUDE_ICON} alt="" size="large" />
@@ -3390,7 +3279,7 @@ function ClaudeAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3422,41 +3311,15 @@ function KiroAccountsView({
   onTogglePinnedAccount,
 }: KiroAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Kiro Accounts"
-        description="Connected Kiro accounts with safe usage summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="Kiro account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>Kiro</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="Kiro"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={KIRO_ICON} alt="" size="large" />
@@ -3482,7 +3345,7 @@ function KiroAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3516,41 +3379,15 @@ function GrokAccountsView({
   onTogglePinnedAccount,
 }: GrokAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Grok Accounts"
-        description="Connected Grok accounts with safe usage summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="Grok account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>Grok</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="Grok"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={GROK_ICON} alt="" size="large" />
@@ -3577,7 +3414,7 @@ function GrokAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3607,41 +3444,15 @@ function OpenCodeGoAccountsView({
   onTogglePinnedAccount,
 }: OpenCodeGoAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="OpenCode Go Accounts"
-        description="Connected OpenCode Go keys with safe usage summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="OpenCode Go account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>OpenCode Go</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="OpenCode Go"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={OPENCODE_ICON} alt="" size="large" />
@@ -3666,7 +3477,7 @@ function OpenCodeGoAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }
 
@@ -3822,12 +3633,7 @@ function IntegrationsView({
   onOpenOpenCodeGoConsole,
 }: IntegrationsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Integrations"
-        description="Connect providers here. The dashboard stays focused on accounts that are already authorized."
-      />
-
+    <PageLayout title="Integrations">
       {copilotError ? <p className="account-panel__error">{copilotError}</p> : null}
       {codexError ? <p className="account-panel__error">{codexError}</p> : null}
       {antigravityError ? <p className="account-panel__error">{antigravityError}</p> : null}
@@ -4145,25 +3951,7 @@ function IntegrationsView({
           );
         })}
       </section>
-    </div>
-  );
-}
-
-interface PageHeaderProps {
-  title: string;
-  description: string;
-  action?: ReactNode;
-}
-
-function PageHeader({ title, description, action }: PageHeaderProps) {
-  return (
-    <header className="page-header">
-      <div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {action}
-    </header>
+    </PageLayout>
   );
 }
 
@@ -5161,41 +4949,15 @@ export function CursorAccountsView({
   onTogglePinnedAccount,
 }: CursorAccountsViewProps) {
   return (
-    <div className="page-stack">
-      <PageHeader
-        title="Cursor Accounts"
-        description="Connected Cursor accounts with safe usage summaries."
-        action={
-          <div className="button-row">
-            <button type="button" onClick={onBack}>
-              <ArrowLeft size={15} />
-              Dashboard
-            </button>
-            <button type="button" onClick={onRefreshAll} disabled={busy || accounts.length === 0}>
-              <RefreshCcw size={15} />
-              Refresh all
-            </button>
-            <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-              <Plus size={15} />
-              Add account
-            </button>
-          </div>
-        }
-      />
-
-      {error ? <p className="account-panel__error">{error}</p> : null}
-
-      <section className="account-view-toolbar" aria-label="Cursor account summary">
-        <div>
-          <span>Total accounts</span>
-          <strong>{accounts.length}</strong>
-        </div>
-        <div>
-          <span>Provider</span>
-          <strong>Cursor</strong>
-        </div>
-      </section>
-
+    <AccountsPageLayout
+      provider="Cursor"
+      accountCount={accounts.length}
+      busy={busy}
+      error={error}
+      onBack={onBack}
+      onRefreshAll={onRefreshAll}
+      onOpenIntegrations={onOpenIntegrations}
+    >
       {accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
           <BrandIcon src={CURSOR_ICON} alt="" size="large" />
@@ -5221,6 +4983,6 @@ export function CursorAccountsView({
           ))}
         </section>
       )}
-    </div>
+    </AccountsPageLayout>
   );
 }

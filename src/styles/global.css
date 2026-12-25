@@ -139,7 +139,7 @@ code {
 .app-shell {
   display: grid;
   grid-template-columns: 272px minmax(0, 1fr);
-  min-height: 100vh;
+  height: 100vh;
   transition: grid-template-columns 180ms ease;
 }
 
@@ -147,41 +147,40 @@ code {
   grid-template-columns: 72px minmax(0, 1fr);
 }
 
-.sidebar {
-  position: sticky;
-  top: 0;
-  display: flex;
-  height: 100vh;
-  flex-direction: column;
-  gap: 12px;
-  border-right: 1px solid var(--line-soft);
+.sidebar,
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 64px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.sidebar,
+.page-header {
   background: var(--surface-sidebar);
-  padding: 16px 14px 22px;
   backdrop-filter: blur(14px);
 }
 
-.sidebar--collapsed {
+.sidebar {
+  overflow: clip;
+  border-right: 1px solid var(--line-soft);
+}
+
+.sidebar-header,
+.page-header {
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 10px 18px;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .sidebar-header {
-  display: flex;
-  align-items: center;
   gap: 12px;
-  min-height: 42px;
-  width: calc(100% + 28px);
-  margin: 0 -14px;
-  padding: 0 14px 12px;
-  border-bottom: 1px solid var(--line-soft);
+  padding: 0 14px;
 }
 
 .sidebar--collapsed .sidebar-header {
   justify-content: center;
-  width: calc(100% + 20px);
-  margin: 0 -10px;
-  padding: 0 0 12px;
+  padding: 0;
 }
 
 .sidebar-title {
@@ -198,12 +197,14 @@ code {
 
 .nav-list {
   display: grid;
+  align-content: start;
   gap: 10px;
-  width: 100%;
+  padding: 12px 14px 22px;
 }
 
 .sidebar--collapsed .nav-list {
   justify-items: center;
+  padding: 12px 10px 18px;
 }
 
 .nav-list__item {
@@ -269,36 +270,31 @@ code {
 }
 
 .content {
-  width: 100%;
-  padding: 36px;
+  --page-padding: 36px;
 }
 
 .page-stack {
   display: grid;
+  align-content: start;
   gap: 18px;
+  overflow: auto;
+  padding: 24px var(--page-padding) 36px;
 }
 
 .page-header {
-  display: flex;
-  align-items: flex-end;
   justify-content: space-between;
   gap: 20px;
-  min-height: 68px;
+  padding: 0 var(--page-padding);
 }
 
 .page-header h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: 1.25rem;
   line-height: 1.1;
-  letter-spacing: 0;
 }
 
-.page-header p {
-  max-width: 620px;
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 0.95rem;
-  line-height: 1.6;
+.page-header .button-row {
+  flex-shrink: 0;
 }
 
 .button-row {
@@ -1477,10 +1473,13 @@ code {
 
 @media (max-width: 720px) {
   .content {
-    padding: 24px 16px 34px;
+    --page-padding: 16px;
   }
 
-  .page-header,
+  .page-stack {
+    padding-bottom: 34px;
+  }
+
   .usage-card__header,
   .provider-section__header {
     align-items: flex-start;
