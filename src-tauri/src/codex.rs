@@ -1,4 +1,5 @@
 use base64::Engine;
+use quota_core::accounts::{read_index, AccountList};
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -225,8 +226,8 @@ struct WindowInfo {
     reset_at: Option<i64>,
 }
 
-#[tauri::command]
-pub fn list_codex_accounts() -> Result<Vec<CodexAccountSummary>, String> {
+#[tauri::command(async)]
+pub fn list_codex_accounts() -> Result<AccountList<CodexAccountSummary>, String> {
     list_accounts_in(&quota_storage_dir()?)
 }
 
@@ -293,7 +294,7 @@ pub async fn refresh_codex_account(account_id: String) -> Result<CodexAccountSum
 }
 
 #[tauri::command]
-pub async fn refresh_all_codex_accounts() -> Result<Vec<CodexAccountSummary>, String> {
+pub async fn refresh_all_codex_accounts() -> Result<AccountList<CodexAccountSummary>, String> {
     let storage_dir = quota_storage_dir()?;
     let account_ids = load_index_in(&storage_dir)?.account_ids;
     for account_id in account_ids {
@@ -412,17 +413,7 @@ fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<CodexAccountIndex, String> {
-    let path = index_path_in(storage_dir);
-    if !path.exists() {
-        return Ok(CodexAccountIndex::new());
-    }
-    let content = fs::read_to_string(&path)
-        .map_err(|err| format!("Could not read Codex account index: {}", err))?;
-    if content.trim().is_empty() {
-        return Ok(CodexAccountIndex::new());
-    }
-    serde_json::from_str(&content)
-        .map_err(|err| format!("Could not parse Codex account index: {}", err))
+    read_index(&index_path_in(storage_dir), CodexAccountIndex::new)
 }
 
 fn save_index_in(storage_dir: &Path, index: &CodexAccountIndex) -> Result<(), String> {
@@ -443,14 +434,11 @@ fn save_account_in(storage_dir: &Path, account: &StoredCodexAccount) -> Result<(
     write_string_atomic(&account_path_in(storage_dir, &account.id), &content)
 }
 
-fn list_accounts_in(storage_dir: &Path) -> Result<Vec<CodexAccountSummary>, String> {
+fn list_accounts_in(storage_dir: &Path) -> Result<AccountList<CodexAccountSummary>, String> {
     let index = load_index_in(storage_dir)?;
-    Ok(index
-        .account_ids
-        .iter()
-        .filter_map(|account_id| load_account_in(storage_dir, account_id).ok())
-        .map(|account| account.to_summary())
-        .collect())
+    Ok(AccountList::read(&index.account_ids, |id| {
+        Ok(load_account_in(storage_dir, id)?.to_summary())
+    }))
 }
 
 fn import_from_auth_dir(

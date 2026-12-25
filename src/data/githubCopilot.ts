@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface GitHubCopilotOAuthStartResponse {
   loginId: string;
@@ -42,7 +43,7 @@ export interface GitHubCopilotAccountSummary {
 }
 
 export function listGitHubCopilotAccounts() {
-  return invoke<GitHubCopilotAccountSummary[]>('list_github_copilot_accounts');
+  return invokeAccountList<GitHubCopilotAccountSummary>('list_github_copilot_accounts');
 }
 
 export function startGitHubCopilotLogin() {
@@ -62,7 +63,7 @@ export function refreshGitHubCopilotAccount(accountId: string) {
 }
 
 export function refreshAllGitHubCopilotAccounts() {
-  return invoke<GitHubCopilotAccountSummary[]>('refresh_all_github_copilot_accounts');
+  return invokeAccountList<GitHubCopilotAccountSummary>('refresh_all_github_copilot_accounts');
 }
 
 export function deleteGitHubCopilotAccount(accountId: string) {

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface GrokProductUsage {
   product: string;
@@ -53,7 +54,7 @@ export interface GrokOAuthStartResponse {
 }
 
 export function listGrokAccounts() {
-  return invoke<GrokAccountSummary[]>('list_grok_accounts');
+  return invokeAccountList<GrokAccountSummary>('list_grok_accounts');
 }
 
 export function importGrokFromLocal() {
@@ -77,7 +78,7 @@ export function refreshGrokAccount(accountId: string) {
 }
 
 export function refreshAllGrokAccounts() {
-  return invoke<GrokAccountSummary[]>('refresh_all_grok_accounts');
+  return invokeAccountList<GrokAccountSummary>('refresh_all_grok_accounts');
 }
 
 export function deleteGrokAccount(accountId: string) {

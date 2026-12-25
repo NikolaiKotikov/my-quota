@@ -1,4 +1,5 @@
 use base64::Engine;
+use quota_core::accounts::{read_index, AccountList};
 use rand::Rng;
 use reqwest::header::{ACCEPT, AUTHORIZATION, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -258,16 +259,7 @@ fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_index() -> Result<GitHubCopilotAccountIndex, String> {
-    let path = accounts_index_path()?;
-    if !path.exists() {
-        return Ok(GitHubCopilotAccountIndex::new());
-    }
-    let content =
-        fs::read_to_string(&path).map_err(|err| format!("Could not read index: {}", err))?;
-    if content.trim().is_empty() {
-        return Ok(GitHubCopilotAccountIndex::new());
-    }
-    serde_json::from_str(&content).map_err(|err| format!("Could not parse account index: {}", err))
+    read_index(&accounts_index_path()?, GitHubCopilotAccountIndex::new)
 }
 
 fn save_index(index: &GitHubCopilotAccountIndex) -> Result<(), String> {
@@ -890,15 +882,12 @@ pub fn github_copilot_oauth_login_cancel(login_id: Option<String>) -> Result<(),
     Ok(())
 }
 
-#[tauri::command]
-pub fn list_github_copilot_accounts() -> Result<Vec<GitHubCopilotAccountSummary>, String> {
+#[tauri::command(async)]
+pub fn list_github_copilot_accounts() -> Result<AccountList<GitHubCopilotAccountSummary>, String> {
     let index = load_index()?;
-    Ok(index
-        .account_ids
-        .iter()
-        .filter_map(|id| load_account(id).ok())
-        .map(account_summary)
-        .collect())
+    Ok(AccountList::read(&index.account_ids, |id| {
+        load_account(id).map(account_summary)
+    }))
 }
 
 #[tauri::command]
@@ -928,15 +917,29 @@ pub async fn refresh_github_copilot_account(
 
 #[tauri::command]
 pub async fn refresh_all_github_copilot_accounts(
-) -> Result<Vec<GitHubCopilotAccountSummary>, String> {
-    let account_ids = load_index()?.account_ids;
-    let mut refreshed = Vec::new();
-    for account_id in account_ids {
-        if let Ok(account) = refresh_github_copilot_account(account_id).await {
-            refreshed.push(account);
+) -> Result<AccountList<GitHubCopilotAccountSummary>, String> {
+    let ids = load_index()?.account_ids;
+    let mut accounts = Vec::new();
+    for id in &ids {
+        match refresh_github_copilot_account(id.clone()).await {
+            Ok(summary) => accounts.push(summary),
+            Err(_) => {
+                // A network failure should keep the saved usage visible, without
+                // suggesting a local file retry can refresh the quota.
+                if let Ok(account) = load_account(id) {
+                    let mut cached = account_summary(account);
+                    cached.quota_query_last_error =
+                        Some("Refresh failed. Showing saved usage.".to_string());
+                    cached.quota_query_last_error_at = Some(now_timestamp());
+                    accounts.push(cached);
+                }
+            }
         }
     }
-    Ok(refreshed)
+    Ok(AccountList {
+        unreadable_count: ids.len() - accounts.len(),
+        accounts,
+    })
 }
 
 #[tauri::command]

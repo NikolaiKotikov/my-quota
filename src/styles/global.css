@@ -334,8 +334,7 @@ code {
   object-fit: contain;
 }
 
-.account-view-toolbar span,
-.provider-section__eyebrow {
+.account-view-toolbar span {
   color: var(--subtle);
   font-size: 0.74rem;
   font-weight: 760;
@@ -363,7 +362,7 @@ code {
   gap: 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-header);
-  padding: 12px 14px;
+  padding: 8px 14px;
 }
 
 .provider-section--collapsed .provider-section__header {
@@ -396,7 +395,7 @@ code {
   display: flex;
   align-items: center;
   gap: 9px;
-  margin: 5px 0 0;
+  margin: 0;
   font-size: 1rem;
   line-height: 1.2;
 }
@@ -703,6 +702,43 @@ code {
   font-size: 0.86rem;
 }
 
+.dashboard-view--loading {
+  align-content: center;
+  justify-items: center;
+  padding-block: 0;
+  color: var(--accent);
+}
+
+.account-spinner {
+  display: block;
+  animation: spin 850ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-spinner {
+    animation: none;
+  }
+}
+
+.account-load-warning {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .empty-state {
   display: grid;
   justify-items: center;
@@ -846,6 +882,10 @@ code {
 .settings-action span {
   color: var(--muted);
   font-size: 0.84rem;
+}
+
+.settings-action .export-warning {
+  color: var(--warning);
 }
 
 .segmented-control {
@@ -1137,7 +1177,7 @@ code {
 
 .dashboard-view--compact .provider-section__header {
   gap: 10px;
-  padding: 10px 12px;
+  padding-inline: 12px;
 }
 
 .dashboard-view--compact .provider-section h2 {
@@ -1238,7 +1278,7 @@ code {
 
 .dashboard-view--list .provider-section__header {
   align-items: center;
-  padding: 10px 12px;
+  padding-inline: 12px;
 }
 
 .dashboard-view--list .usage-card {

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface AntigravityQuotaWindow {
   remainingPercent?: number | null;
@@ -47,7 +48,7 @@ export interface AntigravityOAuthStartResponse {
 }
 
 export function listAntigravityAccounts() {
-  return invoke<AntigravityAccountSummary[]>('list_antigravity_accounts');
+  return invokeAccountList<AntigravityAccountSummary>('list_antigravity_accounts');
 }
 
 export function importAntigravityFromLocal() {
@@ -71,7 +72,7 @@ export function refreshAntigravityAccount(accountId: string) {
 }
 
 export function refreshAllAntigravityAccounts() {
-  return invoke<AntigravityAccountSummary[]>('refresh_all_antigravity_accounts');
+  return invokeAccountList<AntigravityAccountSummary>('refresh_all_antigravity_accounts');
 }
 
 export function deleteAntigravityAccount(accountId: string) {

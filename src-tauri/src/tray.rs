@@ -23,6 +23,26 @@ pub struct TrayMenuState {
 pub struct TrayMenuSnapshot {
     rows: Vec<String>,
     refreshing: bool,
+    account_status: AccountStatus,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum AccountStatus {
+    Loading,
+    Ready,
+    Partial,
+}
+
+impl AccountStatus {
+    fn message(&self, empty: bool) -> Option<&'static str> {
+        match self {
+            Self::Loading => Some("Loading accounts…"),
+            Self::Partial => Some("Could not load all accounts · Show Quota"),
+            Self::Ready if empty => Some("No connected account usage yet"),
+            Self::Ready => None,
+        }
+    }
 }
 
 struct NormalizedRows {
@@ -38,6 +58,7 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         &TrayMenuSnapshot {
             rows: Vec::new(),
             refreshing: false,
+            account_status: AccountStatus::Loading,
         },
     )?;
 
@@ -117,23 +138,18 @@ fn rebuild_menu(
         } else {
             "Refresh usage"
         },
-        !snapshot.refreshing,
+        !snapshot.refreshing && snapshot.account_status != AccountStatus::Loading,
         None::<&str>,
     )?;
     menu.append(&refresh)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     let normalized = normalize_rows(&snapshot.rows);
-    if normalized.rows.is_empty() {
-        let empty = MenuItem::with_id(
-            app,
-            "usage-empty",
-            "No connected account usage yet",
-            true,
-            None::<&str>,
-        )?;
-        menu.append(&empty)?;
-    } else {
+    if let Some(message) = snapshot.account_status.message(normalized.rows.is_empty()) {
+        let status = MenuItem::with_id(app, "usage-status", message, true, None::<&str>)?;
+        menu.append(&status)?;
+    }
+    if snapshot.account_status != AccountStatus::Loading {
         for (index, text) in normalized.rows.iter().enumerate() {
             let item = MenuItem::with_id(
                 app,
@@ -206,6 +222,25 @@ fn normalize_row(row: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_empty_completed_load_shows_the_empty_message() {
+        assert_eq!(
+            AccountStatus::Loading.message(true),
+            Some("Loading accounts…")
+        );
+        for empty in [true, false] {
+            assert_eq!(
+                AccountStatus::Partial.message(empty),
+                Some("Could not load all accounts · Show Quota")
+            );
+        }
+        assert_eq!(AccountStatus::Ready.message(false), None);
+        assert_eq!(
+            AccountStatus::Ready.message(true),
+            Some("No connected account usage yet")
+        );
+    }
 
     #[test]
     fn normalizes_whitespace_and_menu_mnemonics() {

@@ -1,4 +1,5 @@
 use base64::Engine;
+use quota_core::accounts::{read_index, AccountList};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -458,17 +459,7 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<CursorAccountIndex, String> {
-    let path = index_path_in(storage_dir);
-    if !path.exists() {
-        return Ok(CursorAccountIndex::new());
-    }
-    let content = fs::read_to_string(&path)
-        .map_err(|e| format!("Could not read Cursor account index: {}", e))?;
-    if content.trim().is_empty() {
-        return Ok(CursorAccountIndex::new());
-    }
-    serde_json::from_str(&content)
-        .map_err(|e| format!("Could not parse Cursor account index: {}", e))
+    read_index(&index_path_in(storage_dir), CursorAccountIndex::new)
 }
 
 fn save_index_in(storage_dir: &Path, index: &CursorAccountIndex) -> Result<(), String> {
@@ -506,14 +497,11 @@ fn upsert_account_in(
     Ok(account.to_summary())
 }
 
-fn list_accounts_in(storage_dir: &Path) -> Result<Vec<CursorAccountSummary>, String> {
+fn list_accounts_in(storage_dir: &Path) -> Result<AccountList<CursorAccountSummary>, String> {
     let index = load_index_in(storage_dir)?;
-    Ok(index
-        .account_ids
-        .iter()
-        .filter_map(|id| load_account_in(storage_dir, id).ok())
-        .map(|a| a.to_summary())
-        .collect())
+    Ok(AccountList::read(&index.account_ids, |id| {
+        Ok(load_account_in(storage_dir, id)?.to_summary())
+    }))
 }
 
 impl StoredCursorAccount {
@@ -793,8 +781,8 @@ async fn do_refresh_account(mut account: StoredCursorAccount) -> StoredCursorAcc
 // Tauri commands
 // ---------------------------------------------------------------------------
 
-#[tauri::command]
-pub fn list_cursor_accounts() -> Result<Vec<CursorAccountSummary>, String> {
+#[tauri::command(async)]
+pub fn list_cursor_accounts() -> Result<AccountList<CursorAccountSummary>, String> {
     let dir = quota_storage_dir()?;
     list_accounts_in(&dir)
 }
@@ -1101,7 +1089,7 @@ pub async fn refresh_cursor_account(account_id: String) -> Result<CursorAccountS
 }
 
 #[tauri::command]
-pub async fn refresh_all_cursor_accounts() -> Result<Vec<CursorAccountSummary>, String> {
+pub async fn refresh_all_cursor_accounts() -> Result<AccountList<CursorAccountSummary>, String> {
     let dir = quota_storage_dir()?;
     let index = load_index_in(&dir)?;
     for id in &index.account_ids {

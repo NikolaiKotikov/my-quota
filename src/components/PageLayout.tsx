@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { ArrowLeft, Plus, RefreshCcw } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { AccountLoadWarning, type ProviderLoadState } from './AccountLoading';
 
 interface PageLayoutProps {
   title: string;
@@ -25,6 +26,7 @@ export function PageLayout({ title, actions, contentClassName, children }: PageL
 
 interface AccountsPageLayoutProps {
   provider: string;
+  loadState: ProviderLoadState;
   accountCount: number;
   busy: boolean;
   error: string | null;
@@ -36,6 +38,7 @@ interface AccountsPageLayoutProps {
 
 export function AccountsPageLayout({
   provider,
+  loadState,
   accountCount,
   busy,
   error,
@@ -64,10 +67,11 @@ export function AccountsPageLayout({
         </>
       }
     >
+      {loadState.loadError && <AccountLoadWarning failures={[{ name: provider, provider: loadState }]} />}
       {error ? <p className="account-panel__error">{error}</p> : null}
       <section className="account-view-toolbar" aria-label={`${provider} account summary`}>
         <div>
-          <span>Total accounts</span>
+          <span>{loadState.loadError ? 'Loaded accounts' : 'Total accounts'}</span>
           <strong>{accountCount}</strong>
         </div>
         <div>
@@ -75,7 +79,7 @@ export function AccountsPageLayout({
           <strong>{provider}</strong>
         </div>
       </section>
-      {children}
+      {accountCount > 0 || !loadState.loadError ? children : null}
     </PageLayout>
   );
 }

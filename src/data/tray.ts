@@ -1,9 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { AccountStatus } from './accountList';
 
 interface TrayMenuSnapshot {
   rows: string[];
   refreshing: boolean;
+  accountStatus: AccountStatus;
 }
 
 export function updateTrayMenu(snapshot: TrayMenuSnapshot): Promise<void> {

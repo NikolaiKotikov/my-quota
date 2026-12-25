@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeAccountList } from "./accountList";
 
 export interface KiroAccountSummary {
   id: string;
@@ -27,8 +28,8 @@ export interface KiroOAuthStartResponse {
   expiresAt: number;
 }
 
-export function listKiroAccounts(): Promise<KiroAccountSummary[]> {
-  return invoke<KiroAccountSummary[]>("list_kiro_accounts");
+export function listKiroAccounts() {
+  return invokeAccountList<KiroAccountSummary>("list_kiro_accounts");
 }
 
 export function importKiroFromLocal(): Promise<KiroAccountSummary[]> {
@@ -55,8 +56,8 @@ export function refreshKiroAccount(accountId: string): Promise<KiroAccountSummar
   return invoke<KiroAccountSummary>("refresh_kiro_account", { accountId });
 }
 
-export function refreshAllKiroAccounts(): Promise<KiroAccountSummary[]> {
-  return invoke<KiroAccountSummary[]>("refresh_all_kiro_accounts");
+export function refreshAllKiroAccounts() {
+  return invokeAccountList<KiroAccountSummary>("refresh_all_kiro_accounts");
 }
 
 export function deleteKiroAccount(accountId: string): Promise<void> {

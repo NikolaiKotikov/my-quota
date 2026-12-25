@@ -2,6 +2,7 @@
 //! `quota_core::claude`; this file only re-exports it and attaches the
 //! `#[tauri::command]` attribute the Tauri handler generator needs.
 
+use quota_core::accounts::AccountList;
 pub use quota_core::claude::{
     apply_claude_token_response_for_test, build_claude_oauth_start_for_test,
     classify_claude_refresh_failure_for_test, parse_claude_callback_input_for_test,
@@ -9,9 +10,9 @@ pub use quota_core::claude::{
     ClaudeOAuthStartResponse,
 };
 
-#[tauri::command]
-pub fn list_claude_accounts() -> Result<Vec<ClaudeAccountSummary>, String> {
-    quota_core::claude::list_claude_accounts()
+#[tauri::command(async)]
+pub fn list_claude_accounts() -> Result<AccountList<ClaudeAccountSummary>, String> {
+    quota_core::claude::list_claude_accounts_with_status()
 }
 
 #[tauri::command]
@@ -39,8 +40,8 @@ pub async fn refresh_claude_account(account_id: String) -> Result<ClaudeAccountS
 }
 
 #[tauri::command]
-pub async fn refresh_all_claude_accounts() -> Result<Vec<ClaudeAccountSummary>, String> {
-    quota_core::claude::refresh_all_claude_accounts().await
+pub async fn refresh_all_claude_accounts() -> Result<AccountList<ClaudeAccountSummary>, String> {
+    quota_core::claude::refresh_all_claude_accounts_with_status().await
 }
 
 #[tauri::command]

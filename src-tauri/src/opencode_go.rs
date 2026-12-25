@@ -1,3 +1,4 @@
+use quota_core::accounts::{read_index, AccountList};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -108,8 +109,8 @@ impl StoredOpenCodeGoAccount {
 
 // ── Tauri commands ──────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn list_opencode_go_accounts() -> Result<Vec<OpenCodeGoAccountSummary>, String> {
+#[tauri::command(async)]
+pub fn list_opencode_go_accounts() -> Result<AccountList<OpenCodeGoAccountSummary>, String> {
     list_accounts_in(&quota_storage_dir()?)
 }
 
@@ -158,7 +159,8 @@ pub async fn refresh_opencode_go_account(
 }
 
 #[tauri::command]
-pub async fn refresh_all_opencode_go_accounts() -> Result<Vec<OpenCodeGoAccountSummary>, String> {
+pub async fn refresh_all_opencode_go_accounts(
+) -> Result<AccountList<OpenCodeGoAccountSummary>, String> {
     let storage_dir = quota_storage_dir()?;
     for account_id in load_index_in(&storage_dir)?.account_ids {
         let _ = refresh_account_in(&storage_dir, &account_id).await;
@@ -347,17 +349,7 @@ fn write_private_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<OpenCodeGoAccountIndex, String> {
-    let path = index_path_in(storage_dir);
-    if !path.exists() {
-        return Ok(OpenCodeGoAccountIndex::new());
-    }
-    let content = fs::read_to_string(&path)
-        .map_err(|e| format!("Could not read OpenCode Go account index: {}", e))?;
-    if content.trim().is_empty() {
-        return Ok(OpenCodeGoAccountIndex::new());
-    }
-    serde_json::from_str(&content)
-        .map_err(|e| format!("Could not parse OpenCode Go account index: {}", e))
+    read_index(&index_path_in(storage_dir), OpenCodeGoAccountIndex::new)
 }
 
 fn save_index_in(storage_dir: &Path, index: &OpenCodeGoAccountIndex) -> Result<(), String> {
@@ -388,14 +380,11 @@ fn save_account_in(storage_dir: &Path, account: &StoredOpenCodeGoAccount) -> Res
     write_private_atomic(&account_path_in(storage_dir, &account.id), &content)
 }
 
-fn list_accounts_in(storage_dir: &Path) -> Result<Vec<OpenCodeGoAccountSummary>, String> {
+fn list_accounts_in(storage_dir: &Path) -> Result<AccountList<OpenCodeGoAccountSummary>, String> {
     let index = load_index_in(storage_dir)?;
-    Ok(index
-        .account_ids
-        .iter()
-        .filter_map(|id| load_account_in(storage_dir, id).ok())
-        .map(|account| account.to_summary())
-        .collect())
+    Ok(AccountList::read(&index.account_ids, |id| {
+        Ok(load_account_in(storage_dir, id)?.to_summary())
+    }))
 }
 
 fn upsert_account_in(

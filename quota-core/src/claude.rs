@@ -1,3 +1,4 @@
+use crate::accounts::{read_index, AccountList};
 use base64::Engine;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -144,6 +145,10 @@ struct ClaudeTokenResponse {
 }
 
 pub fn list_claude_accounts() -> Result<Vec<ClaudeAccountSummary>, String> {
+    Ok(list_claude_accounts_with_status()?.accounts)
+}
+
+pub fn list_claude_accounts_with_status() -> Result<AccountList<ClaudeAccountSummary>, String> {
     list_accounts_in(&quota_storage_dir()?)
 }
 
@@ -212,6 +217,11 @@ pub async fn refresh_claude_account(account_id: String) -> Result<ClaudeAccountS
 }
 
 pub async fn refresh_all_claude_accounts() -> Result<Vec<ClaudeAccountSummary>, String> {
+    Ok(refresh_all_claude_accounts_with_status().await?.accounts)
+}
+
+pub async fn refresh_all_claude_accounts_with_status(
+) -> Result<AccountList<ClaudeAccountSummary>, String> {
     let storage_dir = quota_storage_dir()?;
     let account_ids = load_index_in(&storage_dir)?.account_ids;
     for account_id in account_ids {
@@ -319,17 +329,7 @@ fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<ClaudeAccountIndex, String> {
-    let path = index_path_in(storage_dir);
-    if !path.exists() {
-        return Ok(ClaudeAccountIndex::new());
-    }
-    let content = fs::read_to_string(&path)
-        .map_err(|err| format!("Could not read Claude account index: {}", err))?;
-    if content.trim().is_empty() {
-        return Ok(ClaudeAccountIndex::new());
-    }
-    serde_json::from_str(&content)
-        .map_err(|err| format!("Could not parse Claude account index: {}", err))
+    read_index(&index_path_in(storage_dir), ClaudeAccountIndex::new)
 }
 
 fn save_index_in(storage_dir: &Path, index: &ClaudeAccountIndex) -> Result<(), String> {
@@ -350,14 +350,11 @@ fn save_account_in(storage_dir: &Path, account: &StoredClaudeAccount) -> Result<
     write_string_atomic(&account_path_in(storage_dir, &account.id), &content)
 }
 
-fn list_accounts_in(storage_dir: &Path) -> Result<Vec<ClaudeAccountSummary>, String> {
+fn list_accounts_in(storage_dir: &Path) -> Result<AccountList<ClaudeAccountSummary>, String> {
     let index = load_index_in(storage_dir)?;
-    Ok(index
-        .account_ids
-        .iter()
-        .filter_map(|account_id| load_account_in(storage_dir, account_id).ok())
-        .map(|account| account.to_summary())
-        .collect())
+    Ok(AccountList::read(&index.account_ids, |id| {
+        Ok(load_account_in(storage_dir, id)?.to_summary())
+    }))
 }
 
 fn build_oauth_start(

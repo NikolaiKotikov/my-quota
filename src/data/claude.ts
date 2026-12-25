@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface ClaudeQuotaSummary {
   fiveHourRemainingPercent?: number | null;
@@ -41,7 +42,7 @@ export interface ClaudeOAuthStartResponse {
 }
 
 export function listClaudeAccounts() {
-  return invoke<ClaudeAccountSummary[]>('list_claude_accounts');
+  return invokeAccountList<ClaudeAccountSummary>('list_claude_accounts');
 }
 
 export function startClaudeOAuthLogin() {
@@ -65,7 +66,7 @@ export function refreshClaudeAccount(accountId: string) {
 }
 
 export function refreshAllClaudeAccounts() {
-  return invoke<ClaudeAccountSummary[]>('refresh_all_claude_accounts');
+  return invokeAccountList<ClaudeAccountSummary>('refresh_all_claude_accounts');
 }
 
 export function deleteClaudeAccount(accountId: string) {

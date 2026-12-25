@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface CursorAccountSummary {
   id: string;
@@ -31,7 +32,7 @@ export interface CursorOAuthStartResponse {
 }
 
 export function listCursorAccounts() {
-  return invoke<CursorAccountSummary[]>('list_cursor_accounts');
+  return invokeAccountList<CursorAccountSummary>('list_cursor_accounts');
 }
 
 export function importCursorFromLocal() {
@@ -55,7 +56,7 @@ export function refreshCursorAccount(accountId: string) {
 }
 
 export function refreshAllCursorAccounts() {
-  return invoke<CursorAccountSummary[]>('refresh_all_cursor_accounts');
+  return invokeAccountList<CursorAccountSummary>('refresh_all_cursor_accounts');
 }
 
 export function deleteCursorAccount(accountId: string) {

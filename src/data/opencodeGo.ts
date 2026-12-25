@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface OpenCodeGoWindow {
   usedPercent: number | null;
@@ -25,7 +26,7 @@ export interface OpenCodeGoAccountSummary {
 }
 
 export function listOpenCodeGoAccounts() {
-  return invoke<OpenCodeGoAccountSummary[]>('list_opencode_go_accounts');
+  return invokeAccountList<OpenCodeGoAccountSummary>('list_opencode_go_accounts');
 }
 
 export function addOpenCodeGoAccount(apiKey: string, name?: string | null) {
@@ -37,7 +38,7 @@ export function refreshOpenCodeGoAccount(accountId: string) {
 }
 
 export function refreshAllOpenCodeGoAccounts() {
-  return invoke<OpenCodeGoAccountSummary[]>('refresh_all_opencode_go_accounts');
+  return invokeAccountList<OpenCodeGoAccountSummary>('refresh_all_opencode_go_accounts');
 }
 
 export function deleteOpenCodeGoAccount(accountId: string) {

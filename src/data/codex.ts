@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { invokeAccountList } from './accountList';
 
 export interface CodexQuotaSummary {
   // Historical storage keys refer to slots. Durations come from the window itself.
@@ -39,7 +40,7 @@ export interface CodexOAuthStartResponse {
 }
 
 export function listCodexAccounts() {
-  return invoke<CodexAccountSummary[]>('list_codex_accounts');
+  return invokeAccountList<CodexAccountSummary>('list_codex_accounts');
 }
 
 export function importCodexFromLocal() {
@@ -63,7 +64,7 @@ export function refreshCodexAccount(accountId: string) {
 }
 
 export function refreshAllCodexAccounts() {
-  return invoke<CodexAccountSummary[]>('refresh_all_codex_accounts');
+  return invokeAccountList<CodexAccountSummary>('refresh_all_codex_accounts');
 }
 
 export function deleteCodexAccount(accountId: string) {

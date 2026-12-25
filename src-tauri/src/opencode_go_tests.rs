@@ -101,6 +101,7 @@ fn stores_lists_and_deletes_accounts_privately() {
 
     let ids: Vec<String> = list_accounts_in(&dir)
         .unwrap()
+        .accounts
         .into_iter()
         .map(|a| a.id)
         .collect();
@@ -119,6 +120,7 @@ fn stores_lists_and_deletes_accounts_privately() {
     delete_account_in(&dir, "first").unwrap();
     let ids: Vec<String> = list_accounts_in(&dir)
         .unwrap()
+        .accounts
         .into_iter()
         .map(|a| a.id)
         .collect();
@@ -126,6 +128,50 @@ fn stores_lists_and_deletes_accounts_privately() {
     assert!(!account_path_in(&dir, "first").exists());
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn distinguishes_missing_indexes_from_broken_indexes() {
+    let dir = temp_storage_dir("index");
+    let empty = list_accounts_in(&dir).unwrap();
+    assert!(empty.accounts.is_empty());
+    assert_eq!(empty.unreadable_count, 0);
+
+    for invalid in ["", r#"{"accountIds":"sk-secret"}"#] {
+        fs::write(index_path_in(&dir), invalid).unwrap();
+        let error = list_accounts_in(&dir).err().expect("invalid index");
+        assert!(error.contains("account index"));
+        assert!(!error.contains("sk-secret"));
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reports_unreadable_accounts_without_leaking_file_contents() {
+    let dir = temp_storage_dir("partial");
+    for id in ["first", "missing", "broken", "last"] {
+        upsert_account_in(&dir, stored(id)).unwrap();
+    }
+    fs::remove_file(account_path_in(&dir, "missing")).unwrap();
+    fs::write(account_path_in(&dir, "broken"), "sk-secret").unwrap();
+    let result = serde_json::to_value(list_accounts_in(&dir).unwrap()).unwrap();
+    assert_eq!(result["unreadableCount"], 2);
+    assert_eq!(result["accounts"][0]["id"], "last");
+    assert_eq!(result["accounts"][1]["id"], "first");
+    assert!(!result.to_string().contains("sk-secret"));
+
+    for id in ["first", "last"] {
+        fs::remove_file(account_path_in(&dir, id)).unwrap();
+    }
+    let failed = list_accounts_in(&dir).unwrap();
+    assert!(failed.accounts.is_empty());
+    assert_eq!(failed.unreadable_count, 4);
+
+    save_account_in(&dir, &stored("broken")).unwrap();
+    let retried = list_accounts_in(&dir).unwrap();
+    assert_eq!(retried.accounts[0].id, "broken");
+    assert_eq!(retried.unreadable_count, 3);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

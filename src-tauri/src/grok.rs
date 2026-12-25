@@ -1,4 +1,5 @@
 use base64::Engine;
+use quota_core::accounts::{read_index, AccountList};
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -263,8 +264,8 @@ struct GrokSubscription {
     status: Option<String>,
 }
 
-#[tauri::command]
-pub fn list_grok_accounts() -> Result<Vec<GrokAccountSummary>, String> {
+#[tauri::command(async)]
+pub fn list_grok_accounts() -> Result<AccountList<GrokAccountSummary>, String> {
     list_accounts_in(&quota_storage_dir()?)
 }
 
@@ -324,7 +325,7 @@ pub async fn refresh_grok_account(account_id: String) -> Result<GrokAccountSumma
 }
 
 #[tauri::command]
-pub async fn refresh_all_grok_accounts() -> Result<Vec<GrokAccountSummary>, String> {
+pub async fn refresh_all_grok_accounts() -> Result<AccountList<GrokAccountSummary>, String> {
     let storage_dir = quota_storage_dir()?;
     let account_ids = load_index_in(&storage_dir)?.account_ids;
     for account_id in account_ids {
@@ -430,17 +431,7 @@ fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<GrokAccountIndex, String> {
-    let path = index_path_in(storage_dir);
-    if !path.exists() {
-        return Ok(GrokAccountIndex::new());
-    }
-    let content = fs::read_to_string(&path)
-        .map_err(|err| format!("Could not read Grok account index: {}", err))?;
-    if content.trim().is_empty() {
-        return Ok(GrokAccountIndex::new());
-    }
-    serde_json::from_str(&content)
-        .map_err(|err| format!("Could not parse Grok account index: {}", err))
+    read_index(&index_path_in(storage_dir), GrokAccountIndex::new)
 }
 
 fn save_index_in(storage_dir: &Path, index: &GrokAccountIndex) -> Result<(), String> {
@@ -461,14 +452,11 @@ fn save_account_in(storage_dir: &Path, account: &StoredGrokAccount) -> Result<()
     write_string_atomic(&account_path_in(storage_dir, &account.id), &content)
 }
 
-fn list_accounts_in(storage_dir: &Path) -> Result<Vec<GrokAccountSummary>, String> {
+fn list_accounts_in(storage_dir: &Path) -> Result<AccountList<GrokAccountSummary>, String> {
     let index = load_index_in(storage_dir)?;
-    Ok(index
-        .account_ids
-        .iter()
-        .filter_map(|account_id| load_account_in(storage_dir, account_id).ok())
-        .map(|account| account.to_summary())
-        .collect())
+    Ok(AccountList::read(&index.account_ids, |id| {
+        Ok(load_account_in(storage_dir, id)?.to_summary())
+    }))
 }
 
 fn import_from_auth_dir(

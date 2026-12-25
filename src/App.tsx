@@ -17,6 +17,7 @@ import {
   Github,
   Grid2X2,
   KeyRound,
+  LoaderCircle,
   LockKeyhole,
   Menu,
   Palette,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AccountLoadWarning, useStartupSpinner, type AccountLoadFailure, type ProviderLoadState } from './components/AccountLoading';
 import { OpenCodeGoKeyForm } from './components/OpenCodeGoKeyForm';
 import { AccountsPageLayout, PageLayout } from './components/PageLayout';
 import { ReauthenticationAlert } from './components/ReauthenticationAlert';
@@ -133,6 +135,8 @@ import {
   type OpenCodeGoAccountSummary,
   type OpenCodeGoWindow,
 } from './data/opencodeGo';
+import type { AccountStatus } from './data/accountList';
+import { useProviderAccounts } from './data/useProviderAccounts';
 import { integrations } from './data/integrations';
 import { listenForTrayRefresh, updateTrayMenu } from './data/tray';
 import { buildTrayUsageRows, type TrayProviderKey } from './data/trayRows';
@@ -570,14 +574,30 @@ export function App() {
   const [hiddenProviders, setHiddenProviders] = useState<Set<ProviderKey>>(() => readStoredHiddenProviders());
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(() => readStoredAutoRefreshEnabled());
   const [autoRefreshIntervalSeconds, setAutoRefreshIntervalSeconds] = useState(() => readStoredAutoRefreshIntervalSeconds());
-  const [copilotAccounts, setCopilotAccounts] = useState<GitHubCopilotAccountSummary[]>([]);
-  const [codexAccounts, setCodexAccounts] = useState<CodexAccountSummary[]>([]);
-  const [antigravityAccounts, setAntigravityAccounts] = useState<AntigravityAccountSummary[]>([]);
-  const [claudeAccounts, setClaudeAccounts] = useState<ClaudeAccountSummary[]>([]);
-  const [kiroAccounts, setKiroAccounts] = useState<KiroAccountSummary[]>([]);
-  const [cursorAccounts, setCursorAccounts] = useState<CursorAccountSummary[]>([]);
-  const [grokAccounts, setGrokAccounts] = useState<GrokAccountSummary[]>([]);
-  const [openCodeGoAccounts, setOpenCodeGoAccounts] = useState<OpenCodeGoAccountSummary[]>([]);
+  const {
+    setAccounts: setCopilotAccounts, setBusy: setCopilotBusy, setError: setCopilotError, ...copilot
+  } = useProviderAccounts(listGitHubCopilotAccounts, refreshAllGitHubCopilotAccounts);
+  const {
+    setAccounts: setCodexAccounts, setBusy: setCodexBusy, setError: setCodexError, ...codex
+  } = useProviderAccounts(listCodexAccounts, refreshAllCodexAccounts);
+  const {
+    setAccounts: setAntigravityAccounts, setBusy: setAntigravityBusy, setError: setAntigravityError, ...antigravity
+  } = useProviderAccounts(listAntigravityAccounts, refreshAllAntigravityAccounts);
+  const {
+    setAccounts: setClaudeAccounts, setBusy: setClaudeBusy, setError: setClaudeError, ...claude
+  } = useProviderAccounts(listClaudeAccounts, refreshAllClaudeAccounts);
+  const {
+    setAccounts: setKiroAccounts, setBusy: setKiroBusy, setError: setKiroError, ...kiro
+  } = useProviderAccounts(listKiroAccounts, refreshAllKiroAccounts);
+  const {
+    setAccounts: setCursorAccounts, setBusy: setCursorBusy, setError: setCursorError, ...cursor
+  } = useProviderAccounts(listCursorAccounts, refreshAllCursorAccounts);
+  const {
+    setAccounts: setGrokAccounts, setBusy: setGrokBusy, setError: setGrokError, ...grok
+  } = useProviderAccounts(listGrokAccounts, refreshAllGrokAccounts);
+  const {
+    setAccounts: setOpenCodeGoAccounts, setBusy: setOpenCodeGoBusy, setError: setOpenCodeGoError, ...openCodeGo
+  } = useProviderAccounts(listOpenCodeGoAccounts, refreshAllOpenCodeGoAccounts);
   const [copilotLogin, setCopilotLogin] = useState<GitHubCopilotOAuthStartResponse | null>(null);
   const [codexLogin, setCodexLogin] = useState<CodexOAuthStartResponse | null>(null);
   const [antigravityLogin, setAntigravityLogin] = useState<AntigravityOAuthStartResponse | null>(null);
@@ -587,22 +607,6 @@ export function App() {
   const [grokLogin, setGrokLogin] = useState<GrokOAuthStartResponse | null>(null);
   const [claudeCallbackInput, setClaudeCallbackInput] = useState('');
   const [claudeEmailHint, setClaudeEmailHint] = useState('');
-  const [copilotBusy, setCopilotBusy] = useState(false);
-  const [codexBusy, setCodexBusy] = useState(false);
-  const [antigravityBusy, setAntigravityBusy] = useState(false);
-  const [claudeBusy, setClaudeBusy] = useState(false);
-  const [kiroBusy, setKiroBusy] = useState(false);
-  const [cursorBusy, setCursorBusy] = useState(false);
-  const [grokBusy, setGrokBusy] = useState(false);
-  const [openCodeGoBusy, setOpenCodeGoBusy] = useState(false);
-  const [copilotError, setCopilotError] = useState<string | null>(null);
-  const [codexError, setCodexError] = useState<string | null>(null);
-  const [antigravityError, setAntigravityError] = useState<string | null>(null);
-  const [claudeError, setClaudeError] = useState<string | null>(null);
-  const [kiroError, setKiroError] = useState<string | null>(null);
-  const [cursorError, setCursorError] = useState<string | null>(null);
-  const [grokError, setGrokError] = useState<string | null>(null);
-  const [openCodeGoError, setOpenCodeGoError] = useState<string | null>(null);
   const [openCodeGoFormOpen, setOpenCodeGoFormOpen] = useState(false);
   const [trayRefreshing, setTrayRefreshing] = useState(false);
   const autoRefreshRunningRef = useRef(false);
@@ -612,40 +616,35 @@ export function App() {
   const notifiedMetricsRef = useRef<Set<string>>(new Set());
   const notificationCheckActiveRef = useRef(false);
 
-  const connectedCount =
-    copilotAccounts.length + codexAccounts.length + antigravityAccounts.length + claudeAccounts.length + kiroAccounts.length + cursorAccounts.length + grokAccounts.length + openCodeGoAccounts.length;
+  const providers = { githubCopilot: copilot, codex, antigravity, claude, kiro, cursor, grok, opencodeGo: openCodeGo };
+  const providerList = Object.values(providers);
+  const refreshable = providerList.filter((provider) => provider.accounts.length > 0 && !provider.busy);
+  const loading = providerList.some((provider) => provider.loading);
+  const failures = PROVIDERS.filter(({ key }) => providers[key].loadError !== null)
+    .map(({ key, name }) => ({ name, provider: providers[key] }));
+  const accountStatus: AccountStatus = loading ? 'loading' : failures.length ? 'partial' : 'ready';
+  const connectedCount = providerList.reduce((total, provider) => total + provider.accounts.length, 0);
   const trayUsageRows = useMemo(() => buildTrayUsageRows({
-    githubCopilot: copilotAccounts,
-    codex: codexAccounts,
-    antigravity: antigravityAccounts,
-    claude: claudeAccounts,
-    kiro: kiroAccounts,
-    cursor: cursorAccounts,
-    grok: grokAccounts,
-    opencodeGo: openCodeGoAccounts,
+    githubCopilot: copilot.accounts,
+    codex: codex.accounts,
+    antigravity: antigravity.accounts,
+    claude: claude.accounts,
+    kiro: kiro.accounts,
+    cursor: cursor.accounts,
+    grok: grok.accounts,
+    opencodeGo: openCodeGo.accounts,
   }, providerOrder, usageDisplayMode), [
-    copilotAccounts,
-    codexAccounts,
-    antigravityAccounts,
-    claudeAccounts,
-    kiroAccounts,
-    cursorAccounts,
-    grokAccounts,
-    openCodeGoAccounts,
+    copilot.accounts,
+    codex.accounts,
+    antigravity.accounts,
+    claude.accounts,
+    kiro.accounts,
+    cursor.accounts,
+    grok.accounts,
+    openCodeGo.accounts,
     providerOrder,
     usageDisplayMode,
   ]);
-
-  useEffect(() => {
-    void loadCopilotAccounts();
-    void loadCodexAccounts();
-    void loadAntigravityAccounts();
-    void loadClaudeAccounts();
-    void loadKiroAccounts();
-    void loadCursorAccounts();
-    void loadGrokAccounts();
-    void loadOpenCodeGoAccounts();
-  }, []);
 
   useEffect(() => {
     storeViewMode(DASHBOARD_VIEW_MODE_KEY, dashboardViewMode);
@@ -684,11 +683,11 @@ export function App() {
   }, [notificationThreshold]);
 
   useEffect(() => {
-    // Give the initial SQLite load time to settle before activating notification checks,
-    // so we don't fire alerts on the first data load after startup.
+    // The initial snapshot is cached data, even if a slow disk took several seconds.
+    if (loading) return;
     const timer = setTimeout(() => { notificationCheckActiveRef.current = true; }, 3000);
     return () => clearTimeout(timer);
-  }, []);
+  }, [loading]);
 
   useEffect(() => {
     storeSidebarCollapsed(sidebarPreferenceCollapsed);
@@ -728,78 +727,6 @@ export function App() {
     storeUsageDisplayMode(usageDisplayMode);
   }, [usageDisplayMode]);
 
-  async function loadCopilotAccounts() {
-    try {
-      setCopilotAccounts(await listGitHubCopilotAccounts());
-      setCopilotError(null);
-    } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadCodexAccounts() {
-    try {
-      setCodexAccounts(await listCodexAccounts());
-      setCodexError(null);
-    } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadAntigravityAccounts() {
-    try {
-      setAntigravityAccounts(await listAntigravityAccounts());
-      setAntigravityError(null);
-    } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadClaudeAccounts() {
-    try {
-      setClaudeAccounts(await listClaudeAccounts());
-      setClaudeError(null);
-    } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadKiroAccounts() {
-    try {
-      setKiroAccounts(await listKiroAccounts());
-      setKiroError(null);
-    } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadCursorAccounts() {
-    try {
-      setCursorAccounts(await listCursorAccounts());
-      setCursorError(null);
-    } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadGrokAccounts() {
-    try {
-      setGrokAccounts(await listGrokAccounts());
-      setGrokError(null);
-    } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async function loadOpenCodeGoAccounts() {
-    try {
-      setOpenCodeGoAccounts(await listOpenCodeGoAccounts());
-      setOpenCodeGoError(null);
-    } catch (error) {
-      setOpenCodeGoError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
   async function addOpenCodeGo(apiKey: string, name: string): Promise<boolean> {
     setOpenCodeGoBusy(true);
     try {
@@ -811,18 +738,6 @@ export function App() {
     } catch (error) {
       setOpenCodeGoError(error instanceof Error ? error.message : String(error));
       return false;
-    } finally {
-      setOpenCodeGoBusy(false);
-    }
-  }
-
-  async function refreshAllOpenCodeGo() {
-    setOpenCodeGoBusy(true);
-    try {
-      setOpenCodeGoAccounts(await refreshAllOpenCodeGoAccounts());
-      setOpenCodeGoError(null);
-    } catch (error) {
-      setOpenCodeGoError(error instanceof Error ? error.message : String(error));
     } finally {
       setOpenCodeGoBusy(false);
     }
@@ -913,19 +828,6 @@ export function App() {
     try {
       const account = await refreshGitHubCopilotAccount(accountId);
       setCopilotAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setCopilotError(null);
-    } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCopilotBusy(false);
-    }
-  }
-
-  async function refreshAllCopilot() {
-    setCopilotBusy(true);
-    try {
-      const accounts = await refreshAllGitHubCopilotAccounts();
-      setCopilotAccounts(accounts);
       setCopilotError(null);
     } catch (error) {
       setCopilotError(error instanceof Error ? error.message : String(error));
@@ -1032,19 +934,6 @@ export function App() {
     }
   }
 
-  async function refreshAllCodex() {
-    setCodexBusy(true);
-    try {
-      const accounts = await refreshAllCodexAccounts();
-      setCodexAccounts(accounts);
-      setCodexError(null);
-    } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCodexBusy(false);
-    }
-  }
-
   async function removeCodexAccount(accountId: string) {
     setCodexBusy(true);
     try {
@@ -1142,19 +1031,6 @@ export function App() {
     }
   }
 
-  async function refreshAllAntigravity() {
-    setAntigravityBusy(true);
-    try {
-      const accounts = await refreshAllAntigravityAccounts();
-      setAntigravityAccounts(accounts);
-      setAntigravityError(null);
-    } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setAntigravityBusy(false);
-    }
-  }
-
   async function removeAntigravityAccount(accountId: string) {
     setAntigravityBusy(true);
     try {
@@ -1241,19 +1117,6 @@ export function App() {
     try {
       const account = await refreshClaudeAccount(accountId);
       setClaudeAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setClaudeError(null);
-    } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setClaudeBusy(false);
-    }
-  }
-
-  async function refreshAllClaude() {
-    setClaudeBusy(true);
-    try {
-      const accounts = await refreshAllClaudeAccounts();
-      setClaudeAccounts(accounts);
       setClaudeError(null);
     } catch (error) {
       setClaudeError(error instanceof Error ? error.message : String(error));
@@ -1362,19 +1225,6 @@ export function App() {
     }
   }
 
-  async function refreshAllKiro() {
-    setKiroBusy(true);
-    try {
-      const accounts = await refreshAllKiroAccounts();
-      setKiroAccounts(accounts);
-      setKiroError(null);
-    } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setKiroBusy(false);
-    }
-  }
-
   async function removeKiroAccount(accountId: string) {
     setKiroBusy(true);
     try {
@@ -1463,19 +1313,6 @@ export function App() {
     try {
       const account = await refreshCursorAccount(accountId);
       setCursorAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setCursorError(null);
-    } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCursorBusy(false);
-    }
-  }
-
-  async function refreshAllCursor() {
-    setCursorBusy(true);
-    try {
-      const accounts = await refreshAllCursorAccounts();
-      setCursorAccounts(accounts);
       setCursorError(null);
     } catch (error) {
       setCursorError(error instanceof Error ? error.message : String(error));
@@ -1584,19 +1421,6 @@ export function App() {
     }
   }
 
-  async function refreshAllGrok() {
-    setGrokBusy(true);
-    try {
-      const accounts = await refreshAllGrokAccounts();
-      setGrokAccounts(accounts);
-      setGrokError(null);
-    } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setGrokBusy(false);
-    }
-  }
-
   async function removeGrokAccount(accountId: string) {
     setGrokBusy(true);
     try {
@@ -1621,20 +1445,8 @@ export function App() {
 
   useEffect(() => {
     autoRefreshTickRef.current = async () => {
-      const refreshTasks: Array<() => Promise<void>> = [];
-
-      if (copilotAccounts.length > 0 && !copilotBusy) refreshTasks.push(refreshAllCopilot);
-      if (codexAccounts.length > 0 && !codexBusy) refreshTasks.push(refreshAllCodex);
-      if (antigravityAccounts.length > 0 && !antigravityBusy) refreshTasks.push(refreshAllAntigravity);
-      if (claudeAccounts.length > 0 && !claudeBusy) refreshTasks.push(refreshAllClaude);
-      if (kiroAccounts.length > 0 && !kiroBusy) refreshTasks.push(refreshAllKiro);
-      if (cursorAccounts.length > 0 && !cursorBusy) refreshTasks.push(refreshAllCursor);
-      if (grokAccounts.length > 0 && !grokBusy) refreshTasks.push(refreshAllGrok);
-      if (openCodeGoAccounts.length > 0 && !openCodeGoBusy) refreshTasks.push(refreshAllOpenCodeGo);
-
-      for (const refreshTask of refreshTasks) {
-        await refreshTask();
-      }
+      if (loading) return;
+      for (const provider of refreshable) await provider.refreshAll();
     };
   });
 
@@ -1665,13 +1477,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void updateTrayMenu({ rows: trayUsageRows, refreshing: trayRefreshing }).catch((error) => {
+    // Rust initializes the tray before the webview starts. Keep that loading menu
+    // until the last provider settles, independently of the Dashboard timer.
+    if (loading) return;
+    void updateTrayMenu({ rows: trayUsageRows, refreshing: trayRefreshing, accountStatus }).catch((error) => {
       console.error('Could not update tray usage:', error);
     });
-  }, [trayUsageRows, trayRefreshing]);
+  }, [trayUsageRows, trayRefreshing, accountStatus, loading]);
 
   useEffect(() => {
-    if (!autoRefreshEnabled) return undefined;
+    if (loading || !autoRefreshEnabled) return undefined;
 
     const intervalMs = clampAutoRefreshIntervalSeconds(autoRefreshIntervalSeconds) * 1000;
     const timer = window.setInterval(() => {
@@ -1684,13 +1499,21 @@ export function App() {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [autoRefreshEnabled, autoRefreshIntervalSeconds]);
+  }, [loading, autoRefreshEnabled, autoRefreshIntervalSeconds]);
 
   useEffect(() => {
     if (!notificationsEnabled || !notificationCheckActiveRef.current) return;
 
+    // Reading cached accounts on startup or Retry must never trigger a quota alert.
     const metrics = collectQuotaMetrics(
-      copilotAccounts, codexAccounts, antigravityAccounts, claudeAccounts, kiroAccounts, cursorAccounts, grokAccounts, openCodeGoAccounts,
+      copilot.notificationAccounts ?? [],
+      codex.notificationAccounts ?? [],
+      antigravity.notificationAccounts ?? [],
+      claude.notificationAccounts ?? [],
+      kiro.notificationAccounts ?? [],
+      cursor.notificationAccounts ?? [],
+      grok.notificationAccounts ?? [],
+      openCodeGo.notificationAccounts ?? [],
     );
 
     for (const metric of metrics) {
@@ -1708,7 +1531,18 @@ export function App() {
         notifiedMetricsRef.current.delete(metric.key);
       }
     }
-  }, [copilotAccounts, codexAccounts, antigravityAccounts, claudeAccounts, kiroAccounts, cursorAccounts, grokAccounts, openCodeGoAccounts, notificationsEnabled, notificationThreshold]);
+  }, [
+    copilot.notificationAccounts,
+    codex.notificationAccounts,
+    antigravity.notificationAccounts,
+    claude.notificationAccounts,
+    kiro.notificationAccounts,
+    cursor.notificationAccounts,
+    grok.notificationAccounts,
+    openCodeGo.notificationAccounts,
+    notificationsEnabled,
+    notificationThreshold,
+  ]);
 
   async function handleNotificationsEnabledChange(enabled: boolean) {
     setNotificationsEnabled(enabled);
@@ -1739,24 +1573,24 @@ export function App() {
       includesSecrets: false,
       accountTotals: {
         total: connectedCount,
-        githubCopilot: copilotAccounts.length,
-        codex: codexAccounts.length,
-        antigravity: antigravityAccounts.length,
-        claude: claudeAccounts.length,
-        kiro: kiroAccounts.length,
-        cursor: cursorAccounts.length,
-        grok: grokAccounts.length,
-        opencodeGo: openCodeGoAccounts.length,
+        githubCopilot: copilot.accounts.length,
+        codex: codex.accounts.length,
+        antigravity: antigravity.accounts.length,
+        claude: claude.accounts.length,
+        kiro: kiro.accounts.length,
+        cursor: cursor.accounts.length,
+        grok: grok.accounts.length,
+        opencodeGo: openCodeGo.accounts.length,
       },
       providers: {
-        githubCopilot: copilotAccounts,
-        codex: codexAccounts,
-        antigravity: antigravityAccounts,
-        claude: claudeAccounts,
-        kiro: kiroAccounts,
-        cursor: cursorAccounts,
-        grok: grokAccounts,
-        opencodeGo: openCodeGoAccounts,
+        githubCopilot: copilot.accounts,
+        codex: codex.accounts,
+        antigravity: antigravity.accounts,
+        claude: claude.accounts,
+        kiro: kiro.accounts,
+        cursor: cursor.accounts,
+        grok: grok.accounts,
+        opencodeGo: openCodeGo.accounts,
       },
     };
     const json = JSON.stringify(payload, null, 2);
@@ -1835,60 +1669,64 @@ export function App() {
         <section className="content">
           {view === 'dashboard' ? (
             <DashboardView
+              loading={loading}
+              failures={failures}
+              onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
+              refreshDisabled={refreshable.length === 0}
               viewMode={dashboardViewMode}
               providerOrder={providerOrder}
               pinnedAccounts={pinnedAccounts}
               hiddenProviders={hiddenProviders}
               onTogglePinnedAccount={togglePinnedAccount}
-              copilotAccounts={copilotAccounts}
-              codexAccounts={codexAccounts}
-              antigravityAccounts={antigravityAccounts}
-              claudeAccounts={claudeAccounts}
-              kiroAccounts={kiroAccounts}
-              cursorAccounts={cursorAccounts}
-              grokAccounts={grokAccounts}
-              openCodeGoAccounts={openCodeGoAccounts}
-              copilotBusy={copilotBusy}
-              codexBusy={codexBusy}
-              antigravityBusy={antigravityBusy}
-              claudeBusy={claudeBusy}
-              kiroBusy={kiroBusy}
-              cursorBusy={cursorBusy}
-              grokBusy={grokBusy}
-              openCodeGoBusy={openCodeGoBusy}
-              copilotError={copilotError}
-              codexError={codexError}
-              antigravityError={antigravityError}
-              claudeError={claudeError}
-              kiroError={kiroError}
-              cursorError={cursorError}
-              grokError={grokError}
-              openCodeGoError={openCodeGoError}
-              onRefreshAllCopilot={refreshAllCopilot}
+              copilotAccounts={copilot.accounts}
+              codexAccounts={codex.accounts}
+              antigravityAccounts={antigravity.accounts}
+              claudeAccounts={claude.accounts}
+              kiroAccounts={kiro.accounts}
+              cursorAccounts={cursor.accounts}
+              grokAccounts={grok.accounts}
+              openCodeGoAccounts={openCodeGo.accounts}
+              copilotBusy={copilot.busy}
+              codexBusy={codex.busy}
+              antigravityBusy={antigravity.busy}
+              claudeBusy={claude.busy}
+              kiroBusy={kiro.busy}
+              cursorBusy={cursor.busy}
+              grokBusy={grok.busy}
+              openCodeGoBusy={openCodeGo.busy}
+              copilotError={copilot.error}
+              codexError={codex.error}
+              antigravityError={antigravity.error}
+              claudeError={claude.error}
+              kiroError={kiro.error}
+              cursorError={cursor.error}
+              grokError={grok.error}
+              openCodeGoError={openCodeGo.error}
+              onRefreshAllCopilot={copilot.refreshAll}
               onRefreshCopilotAccount={refreshCopilotAccount}
               onRemoveCopilotAccount={removeCopilotAccount}
-              onRefreshAllCodex={refreshAllCodex}
+              onRefreshAllCodex={codex.refreshAll}
               onRefreshCodexAccount={refreshCodex}
               onRemoveCodexAccount={removeCodexAccount}
               onReauthenticateCodex={startCodexAuth}
-              onRefreshAllAntigravity={refreshAllAntigravity}
+              onRefreshAllAntigravity={antigravity.refreshAll}
               onRefreshAntigravityAccount={refreshAntigravity}
               onRemoveAntigravityAccount={removeAntigravityAccount}
-              onRefreshAllClaude={refreshAllClaude}
+              onRefreshAllClaude={claude.refreshAll}
               onRefreshClaudeAccount={refreshClaude}
               onRemoveClaudeAccount={removeClaudeAccount}
               onReauthenticateClaude={startClaudeAuth}
-              onRefreshAllKiro={refreshAllKiro}
+              onRefreshAllKiro={kiro.refreshAll}
               onRefreshKiroAccount={refreshKiro}
               onRemoveKiroAccount={removeKiroAccount}
-              onRefreshAllCursor={refreshAllCursor}
+              onRefreshAllCursor={cursor.refreshAll}
               onRefreshCursorAccount={refreshCursor}
               onRemoveCursorAccount={removeCursorAccount}
-              onRefreshAllGrok={refreshAllGrok}
+              onRefreshAllGrok={grok.refreshAll}
               onRefreshGrokAccount={refreshGrok}
               onRemoveGrokAccount={removeGrokAccount}
               onReauthenticateGrok={startGrokAuth}
-              onRefreshAllOpenCodeGo={refreshAllOpenCodeGo}
+              onRefreshAllOpenCodeGo={openCodeGo.refreshAll}
               onRemoveOpenCodeGoAccount={removeOpenCodeGoAccount}
               onOpenIntegrations={() => setView('integrations')}
               onOpenCopilotAccounts={() => setView('github-copilot-accounts')}
@@ -1902,6 +1740,7 @@ export function App() {
             />
           ) : view === 'settings' ? (
             <SettingsView
+              accountStatus={accountStatus}
               connectedCount={connectedCount}
               themeMode={themeMode}
               usageDisplayMode={usageDisplayMode}
@@ -1928,13 +1767,14 @@ export function App() {
           ) : view === 'github-copilot-accounts' ? (
             <ProviderAccountsView
               viewMode={accountPagesViewMode}
-              accounts={copilotAccounts}
-              busy={copilotBusy}
-              error={copilotError}
+              accounts={copilot.accounts}
+              busy={copilot.busy}
+              loadState={copilot}
+              error={copilot.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllCopilot}
+              onRefreshAll={copilot.refreshAll}
               onRefreshAccount={refreshCopilotAccount}
               onRemoveAccount={removeCopilotAccount}
               onTogglePinnedAccount={togglePinnedAccount}
@@ -1942,13 +1782,14 @@ export function App() {
           ) : view === 'codex-accounts' ? (
             <CodexAccountsView
               viewMode={accountPagesViewMode}
-              accounts={codexAccounts}
-              busy={codexBusy}
-              error={codexError}
+              accounts={codex.accounts}
+              busy={codex.busy}
+              loadState={codex}
+              error={codex.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllCodex}
+              onRefreshAll={codex.refreshAll}
               onRefreshAccount={refreshCodex}
               onRemoveAccount={removeCodexAccount}
               onReauthenticate={startCodexAuth}
@@ -1957,13 +1798,14 @@ export function App() {
           ) : view === 'antigravity-accounts' ? (
             <AntigravityAccountsView
               viewMode={accountPagesViewMode}
-              accounts={antigravityAccounts}
-              busy={antigravityBusy}
-              error={antigravityError}
+              accounts={antigravity.accounts}
+              busy={antigravity.busy}
+              loadState={antigravity}
+              error={antigravity.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllAntigravity}
+              onRefreshAll={antigravity.refreshAll}
               onRefreshAccount={refreshAntigravity}
               onRemoveAccount={removeAntigravityAccount}
               onTogglePinnedAccount={togglePinnedAccount}
@@ -1971,13 +1813,14 @@ export function App() {
           ) : view === 'claude-accounts' ? (
             <ClaudeAccountsView
               viewMode={accountPagesViewMode}
-              accounts={claudeAccounts}
-              busy={claudeBusy}
-              error={claudeError}
+              accounts={claude.accounts}
+              busy={claude.busy}
+              loadState={claude}
+              error={claude.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllClaude}
+              onRefreshAll={claude.refreshAll}
               onRefreshAccount={refreshClaude}
               onRemoveAccount={removeClaudeAccount}
               onReauthenticate={startClaudeAuth}
@@ -1986,13 +1829,14 @@ export function App() {
           ) : view === 'kiro-accounts' ? (
             <KiroAccountsView
               viewMode={accountPagesViewMode}
-              accounts={kiroAccounts}
-              busy={kiroBusy}
-              error={kiroError}
+              accounts={kiro.accounts}
+              busy={kiro.busy}
+              loadState={kiro}
+              error={kiro.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllKiro}
+              onRefreshAll={kiro.refreshAll}
               onRefreshAccount={refreshKiro}
               onRemoveAccount={removeKiroAccount}
               onTogglePinnedAccount={togglePinnedAccount}
@@ -2000,13 +1844,14 @@ export function App() {
           ) : view === 'cursor-accounts' ? (
             <CursorAccountsView
               viewMode={accountPagesViewMode}
-              accounts={cursorAccounts}
-              busy={cursorBusy}
-              error={cursorError}
+              accounts={cursor.accounts}
+              busy={cursor.busy}
+              loadState={cursor}
+              error={cursor.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllCursor}
+              onRefreshAll={cursor.refreshAll}
               onRefreshAccount={refreshCursor}
               onRemoveAccount={removeCursorAccount}
               onTogglePinnedAccount={togglePinnedAccount}
@@ -2014,13 +1859,14 @@ export function App() {
           ) : view === 'grok-accounts' ? (
             <GrokAccountsView
               viewMode={accountPagesViewMode}
-              accounts={grokAccounts}
-              busy={grokBusy}
-              error={grokError}
+              accounts={grok.accounts}
+              busy={grok.busy}
+              loadState={grok}
+              error={grok.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllGrok}
+              onRefreshAll={grok.refreshAll}
               onRefreshAccount={refreshGrok}
               onRemoveAccount={removeGrokAccount}
               onReauthenticate={startGrokAuth}
@@ -2029,47 +1875,43 @@ export function App() {
           ) : view === 'opencode-go-accounts' ? (
             <OpenCodeGoAccountsView
               viewMode={accountPagesViewMode}
-              accounts={openCodeGoAccounts}
-              busy={openCodeGoBusy}
-              error={openCodeGoError}
+              accounts={openCodeGo.accounts}
+              busy={openCodeGo.busy}
+              loadState={openCodeGo}
+              error={openCodeGo.error}
               pinnedAccounts={pinnedAccounts}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={refreshAllOpenCodeGo}
+              onRefreshAll={openCodeGo.refreshAll}
               onRemoveAccount={removeOpenCodeGoAccount}
               onTogglePinnedAccount={togglePinnedAccount}
             />
           ) : (
             <IntegrationsView
-              connectedCount={connectedCount}
-              codexConnectedCount={codexAccounts.length}
-              antigravityConnectedCount={antigravityAccounts.length}
-              claudeConnectedCount={claudeAccounts.length}
-              kiroConnectedCount={kiroAccounts.length}
-              cursorConnectedCount={cursorAccounts.length}
-              grokConnectedCount={grokAccounts.length}
-              openCodeGoConnectedCount={openCodeGoAccounts.length}
-              openCodeGoError={openCodeGoError}
+              loading={loading}
+              failures={failures}
+              providers={providers}
+              openCodeGoError={openCodeGo.error}
               openCodeGoFormOpen={openCodeGoFormOpen}
               onStartOpenCodeGo={() => setOpenCodeGoFormOpen(true)}
               onAddOpenCodeGo={addOpenCodeGo}
               onCancelOpenCodeGo={() => setOpenCodeGoFormOpen(false)}
               onOpenOpenCodeGoConsole={openOpenCodeGoConsole}
-              copilotBusy={copilotBusy}
-              codexBusy={codexBusy}
-              antigravityBusy={antigravityBusy}
-              claudeBusy={claudeBusy}
-              kiroBusy={kiroBusy}
-              cursorBusy={cursorBusy}
-              grokBusy={grokBusy}
-              openCodeGoBusy={openCodeGoBusy}
-              copilotError={copilotError}
-              codexError={codexError}
-              antigravityError={antigravityError}
-              claudeError={claudeError}
-              kiroError={kiroError}
-              cursorError={cursorError}
-              grokError={grokError}
+              copilotBusy={loading || copilot.busy}
+              codexBusy={loading || codex.busy}
+              antigravityBusy={loading || antigravity.busy}
+              claudeBusy={loading || claude.busy}
+              kiroBusy={loading || kiro.busy}
+              cursorBusy={loading || cursor.busy}
+              grokBusy={loading || grok.busy}
+              openCodeGoBusy={loading || openCodeGo.busy}
+              copilotError={copilot.error}
+              codexError={codex.error}
+              antigravityError={antigravity.error}
+              claudeError={claude.error}
+              kiroError={kiro.error}
+              cursorError={cursor.error}
+              grokError={grok.error}
               copilotLogin={copilotLogin}
               codexLogin={codexLogin}
               antigravityLogin={antigravityLogin}
@@ -2123,6 +1965,7 @@ export function App() {
 }
 
 interface SettingsViewProps {
+  accountStatus: AccountStatus;
   connectedCount: number;
   themeMode: ThemeMode;
   usageDisplayMode: UsageDisplayMode;
@@ -2148,6 +1991,7 @@ interface SettingsViewProps {
 }
 
 function SettingsView({
+  accountStatus,
   connectedCount,
   themeMode,
   usageDisplayMode,
@@ -2324,9 +2168,19 @@ function SettingsView({
           <div className="settings-action">
             <div>
               <strong>Safe account summaries</strong>
-              <span>{connectedCount} connected account{connectedCount === 1 ? '' : 's'} included.</span>
+              {accountStatus === 'loading' ? <span>Loading…</span> : (
+                <span>{connectedCount} {accountStatus === 'partial' ? 'loaded' : 'connected'} account{connectedCount === 1 ? '' : 's'} included.</span>
+              )}
+              {accountStatus === 'partial' && (
+                <span className="export-warning">Some accounts could not be loaded. The export will be incomplete.</span>
+              )}
             </div>
-            <button type="button" className="button-primary" onClick={onExportSafeAccountSummaries}>
+            <button
+              type="button"
+              className="button-primary"
+              disabled={accountStatus === 'loading'}
+              onClick={onExportSafeAccountSummaries}
+            >
               <Download size={15} />
               Export JSON
             </button>
@@ -2525,13 +2379,10 @@ function ProviderSection({
       style={{ order }}
     >
       <div className="provider-section__header">
-        <div>
-          <span className="provider-section__eyebrow">Connected provider</span>
-          <h2 id={titleId}>
-            <BrandIcon src={iconSrc} alt="" size="small" />
-            {title}
-          </h2>
-        </div>
+        <h2 id={titleId}>
+          <BrandIcon src={iconSrc} alt="" size="small" />
+          {title}
+        </h2>
         <div className="provider-section__actions">
           <div className="button-row">
             <button type="button" onClick={onRefresh} disabled={refreshDisabled}>
@@ -2566,6 +2417,10 @@ function ProviderSection({
 }
 
 interface DashboardViewProps {
+  loading: boolean;
+  failures: AccountLoadFailure[];
+  onRefreshAll: () => void;
+  refreshDisabled: boolean;
   viewMode: ViewMode;
   providerOrder: ProviderKey[];
   pinnedAccounts: Set<string>;
@@ -2633,6 +2488,10 @@ interface DashboardViewProps {
 }
 
 function DashboardView({
+  loading,
+  failures,
+  onRefreshAll,
+  refreshDisabled,
   viewMode,
   providerOrder,
   pinnedAccounts,
@@ -2698,6 +2557,8 @@ function DashboardView({
   onOpenGrokAccounts,
   onOpenOpenCodeGoAccounts,
 }: DashboardViewProps) {
+  const showSpinner = useStartupSpinner(loading);
+  const waiting = loading || showSpinner;
   const visibleCopilotAccounts = getVisibleAccounts(copilotAccounts, pinnedAccounts);
   const visibleCodexAccounts = getVisibleAccounts(codexAccounts, pinnedAccounts);
   const visibleAntigravityAccounts = getVisibleAccounts(antigravityAccounts, pinnedAccounts);
@@ -2733,36 +2594,14 @@ function DashboardView({
   return (
     <PageLayout
       title="Dashboard"
-      contentClassName={`dashboard-view dashboard-view--${viewMode}`}
+      contentClassName={`dashboard-view dashboard-view--${viewMode}${waiting ? ' dashboard-view--loading' : ''}`}
       actions={
         <>
-          <button
-            type="button"
-            onClick={() => {
-              onRefreshAllCopilot();
-              onRefreshAllCodex();
-              onRefreshAllAntigravity();
-              onRefreshAllClaude();
-              onRefreshAllKiro();
-              onRefreshAllCursor();
-              onRefreshAllGrok();
-              onRefreshAllOpenCodeGo();
-            }}
-            disabled={
-              (copilotBusy || copilotAccounts.length === 0) &&
-              (codexBusy || codexAccounts.length === 0) &&
-              (antigravityBusy || antigravityAccounts.length === 0) &&
-              (claudeBusy || claudeAccounts.length === 0) &&
-              (kiroBusy || kiroAccounts.length === 0) &&
-              (cursorBusy || cursorAccounts.length === 0) &&
-              (grokBusy || grokAccounts.length === 0) &&
-              (openCodeGoBusy || openCodeGoAccounts.length === 0)
-            }
-          >
+          <button type="button" onClick={onRefreshAll} disabled={waiting || refreshDisabled}>
             <RefreshCcw size={15} />
             Refresh
           </button>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
+          <button type="button" className="button-primary" onClick={onOpenIntegrations} disabled={waiting}>
             <Plus size={15} />
             Add account
           </button>
@@ -2778,7 +2617,13 @@ function DashboardView({
       {grokError ? <p className="account-panel__error">{grokError}</p> : null}
       {openCodeGoError ? <p className="account-panel__error">{openCodeGoError}</p> : null}
 
-      {!hasAccounts ? (
+      {waiting && (
+        <div role="status" aria-label="Loading accounts">
+          {showSpinner && <LoaderCircle size={28} className="account-spinner" aria-hidden="true" />}
+        </div>
+      )}
+      {!waiting && <AccountLoadWarning failures={failures} />}
+      {!waiting && !hasAccounts && failures.length === 0 && (
         <div className="empty-state empty-state--large">
           <Grid2X2 size={26} />
           <strong>No connected accounts yet.</strong>
@@ -2788,7 +2633,8 @@ function DashboardView({
             Open integrations
           </button>
         </div>
-      ) : (
+      )}
+      {!waiting && hasAccounts && (
         <div className="dashboard-providers">
           {copilotAccounts.length > 0 && !hiddenProviders.has('githubCopilot') ? (
             <ProviderSection
@@ -3014,6 +2860,7 @@ function DashboardView({
 }
 
 interface ProviderAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: GitHubCopilotAccountSummary[];
   busy: boolean;
@@ -3028,6 +2875,7 @@ interface ProviderAccountsViewProps {
 }
 
 function ProviderAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3042,6 +2890,7 @@ function ProviderAccountsView({
 }: ProviderAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="GitHub Copilot"
       accountCount={accounts.length}
       busy={busy}
@@ -3080,6 +2929,7 @@ function ProviderAccountsView({
 }
 
 interface CodexAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: CodexAccountSummary[];
   busy: boolean;
@@ -3095,6 +2945,7 @@ interface CodexAccountsViewProps {
 }
 
 function CodexAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3110,6 +2961,7 @@ function CodexAccountsView({
 }: CodexAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="Codex"
       accountCount={accounts.length}
       busy={busy}
@@ -3149,6 +3001,7 @@ function CodexAccountsView({
 }
 
 interface AntigravityAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: AntigravityAccountSummary[];
   busy: boolean;
@@ -3163,6 +3016,7 @@ interface AntigravityAccountsViewProps {
 }
 
 function AntigravityAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3177,6 +3031,7 @@ function AntigravityAccountsView({
 }: AntigravityAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="Antigravity"
       accountCount={accounts.length}
       busy={busy}
@@ -3215,6 +3070,7 @@ function AntigravityAccountsView({
 }
 
 interface ClaudeAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: ClaudeAccountSummary[];
   busy: boolean;
@@ -3230,6 +3086,7 @@ interface ClaudeAccountsViewProps {
 }
 
 function ClaudeAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3245,6 +3102,7 @@ function ClaudeAccountsView({
 }: ClaudeAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="Claude"
       accountCount={accounts.length}
       busy={busy}
@@ -3284,6 +3142,7 @@ function ClaudeAccountsView({
 }
 
 interface KiroAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: KiroAccountSummary[];
   busy: boolean;
@@ -3298,6 +3157,7 @@ interface KiroAccountsViewProps {
 }
 
 function KiroAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3312,6 +3172,7 @@ function KiroAccountsView({
 }: KiroAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="Kiro"
       accountCount={accounts.length}
       busy={busy}
@@ -3350,6 +3211,7 @@ function KiroAccountsView({
 }
 
 interface GrokAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: GrokAccountSummary[];
   busy: boolean;
@@ -3365,6 +3227,7 @@ interface GrokAccountsViewProps {
 }
 
 function GrokAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3380,6 +3243,7 @@ function GrokAccountsView({
 }: GrokAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="Grok"
       accountCount={accounts.length}
       busy={busy}
@@ -3419,6 +3283,7 @@ function GrokAccountsView({
 }
 
 interface OpenCodeGoAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: OpenCodeGoAccountSummary[];
   busy: boolean;
@@ -3432,6 +3297,7 @@ interface OpenCodeGoAccountsViewProps {
 }
 
 function OpenCodeGoAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -3445,6 +3311,7 @@ function OpenCodeGoAccountsView({
 }: OpenCodeGoAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="OpenCode Go"
       accountCount={accounts.length}
       busy={busy}
@@ -3482,13 +3349,9 @@ function OpenCodeGoAccountsView({
 }
 
 interface IntegrationsViewProps {
-  connectedCount: number;
-  codexConnectedCount: number;
-  antigravityConnectedCount: number;
-  claudeConnectedCount: number;
-  kiroConnectedCount: number;
-  cursorConnectedCount: number;
-  grokConnectedCount: number;
+  loading: boolean;
+  failures: AccountLoadFailure[];
+  providers: Record<ProviderKey, { accounts: unknown[]; loadError: string | null }>;
   copilotBusy: boolean;
   codexBusy: boolean;
   antigravityBusy: boolean;
@@ -3548,7 +3411,6 @@ interface IntegrationsViewProps {
   onCancelGrokAuth: () => void;
   onClaudeCallbackInputChange: (value: string) => void;
   onClaudeEmailHintChange: (value: string) => void;
-  openCodeGoConnectedCount: number;
   openCodeGoError: string | null;
   openCodeGoFormOpen: boolean;
   onStartOpenCodeGo: () => void;
@@ -3558,13 +3420,9 @@ interface IntegrationsViewProps {
 }
 
 function IntegrationsView({
-  connectedCount,
-  codexConnectedCount,
-  antigravityConnectedCount,
-  claudeConnectedCount,
-  kiroConnectedCount,
-  cursorConnectedCount,
-  grokConnectedCount,
+  loading,
+  failures,
+  providers,
   copilotBusy,
   codexBusy,
   antigravityBusy,
@@ -3624,7 +3482,6 @@ function IntegrationsView({
   onCancelGrokAuth,
   onClaudeCallbackInputChange,
   onClaudeEmailHintChange,
-  openCodeGoConnectedCount,
   openCodeGoError,
   openCodeGoFormOpen,
   onStartOpenCodeGo,
@@ -3634,6 +3491,7 @@ function IntegrationsView({
 }: IntegrationsViewProps) {
   return (
     <PageLayout title="Integrations">
+      {!loading && <AccountLoadWarning failures={failures} />}
       {copilotError ? <p className="account-panel__error">{copilotError}</p> : null}
       {codexError ? <p className="account-panel__error">{codexError}</p> : null}
       {antigravityError ? <p className="account-panel__error">{antigravityError}</p> : null}
@@ -3841,7 +3699,15 @@ function IntegrationsView({
           const isCursor = integration.name === 'Cursor';
           const isGrok = integration.name === 'Grok';
           const isOpenCodeGo = integration.name === 'OpenCode Go';
-          const copilotCount = connectedCount - codexConnectedCount - antigravityConnectedCount - claudeConnectedCount - kiroConnectedCount - cursorConnectedCount - grokConnectedCount - openCodeGoConnectedCount;
+          const key = PROVIDERS.find((p) => p.name === integration.name)?.key;
+          const provider = key && providers[key];
+          let status: string = integration.status;
+          if (provider) {
+            const count = provider.accounts.length;
+            if (loading) status = 'Loading…';
+            else if (provider.loadError) status = count ? `${count} loaded` : 'Unavailable';
+            else status = `${count} ${isCodex || isAntigravity ? 'imported' : 'connected'}`;
+          }
           return (
             <article className="integration-row" key={integration.name}>
               <div className="integration-row__icon">
@@ -3850,25 +3716,7 @@ function IntegrationsView({
               <div className="integration-row__body">
                 <div>
                   <h2>{integration.name}</h2>
-                  <span>
-                    {isCopilot
-                      ? `${copilotCount} connected`
-                      : isCodex
-                        ? `${codexConnectedCount} imported`
-                        : isAntigravity
-                          ? `${antigravityConnectedCount} imported`
-                          : isClaude
-                            ? `${claudeConnectedCount} connected`
-                            : isKiro
-                              ? `${kiroConnectedCount} connected`
-                              : isCursor
-                                ? `${cursorConnectedCount} connected`
-                                : isGrok
-                                  ? `${grokConnectedCount} connected`
-                                  : isOpenCodeGo
-                                    ? `${openCodeGoConnectedCount} connected`
-                                    : integration.status}
-                  </span>
+                  <span>{status}</span>
                 </div>
                 <p>{integration.description}</p>
               </div>
@@ -4027,6 +3875,7 @@ function CopilotUsageCard({ account, busy, pinned, dashboardMode = false, onRefr
           emphasized
         />
       </div>
+      {account.quotaQueryLastError && <p className="usage-card__error">{account.quotaQueryLastError}</p>}
     </article>
   );
 }
@@ -4922,6 +4771,7 @@ export function CursorUsageCard({ account, busy, pinned, dashboardMode = false, 
 }
 
 export interface CursorAccountsViewProps {
+  loadState: ProviderLoadState;
   viewMode: ViewMode;
   accounts: CursorAccountSummary[];
   busy: boolean;
@@ -4936,6 +4786,7 @@ export interface CursorAccountsViewProps {
 }
 
 export function CursorAccountsView({
+  loadState,
   viewMode,
   accounts,
   busy,
@@ -4950,6 +4801,7 @@ export function CursorAccountsView({
 }: CursorAccountsViewProps) {
   return (
     <AccountsPageLayout
+      loadState={loadState}
       provider="Cursor"
       accountCount={accounts.length}
       busy={busy}

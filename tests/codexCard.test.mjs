@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createServer } from 'vite';
+import { loadApp } from './loadApp.mjs';
 
-// Load the real TSX components without a browser, a listening port or a Tauri process.
-const vite = await createServer({
-  server: { middlewareMode: true, hmr: false, watch: null },
-  optimizeDeps: { noDiscovery: true },
-});
-after(() => vite.close());
-const { CodexUsageCard } = await vite.ssrLoadModule('/src/App.tsx');
+const { CodexUsageCard } = await loadApp();
 
 function card(plan, quota, extra = {}) {
   const account = { email: 'dev@example.com', authMode: 'oauth', plan, quota, ...extra };
