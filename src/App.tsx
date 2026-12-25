@@ -62,6 +62,7 @@ import {
   type CodexAccountSummary,
   type CodexOAuthStartResponse,
 } from './data/codex';
+import { getCodexWindows } from './data/codexQuota';
 import {
   cancelClaudeOAuthLogin,
   completeClaudeOAuthLogin,
@@ -452,12 +453,14 @@ function collectQuotaMetrics(
   }
 
   for (const a of codexAccounts) {
-    const label = a.email;
-    if (a.quota.hourlyRemainingPercent != null) {
-      metrics.push({ key: `codex:${a.id}:hourly`, accountLabel: `Codex (${label})`, metricLabel: '5 Hour Limit', remaining: a.quota.hourlyRemainingPercent });
-    }
-    if (a.quota.weeklyRemainingPercent != null) {
-      metrics.push({ key: `codex:${a.id}:weekly`, accountLabel: `Codex (${label})`, metricLabel: 'Weekly Limit', remaining: a.quota.weeklyRemainingPercent });
+    for (const limit of getCodexWindows(a.quota)) {
+      if (limit.remaining == null) continue;
+      metrics.push({
+        key: `codex:${a.id}:${limit.slot}:${limit.windowMinutes ?? 'unknown'}`,
+        accountLabel: `Codex (${a.email})`,
+        metricLabel: limit.label,
+        remaining: limit.remaining,
+      });
     }
   }
 
@@ -4251,7 +4254,7 @@ interface CodexUsageCardProps {
   onTogglePin: () => void;
 }
 
-function CodexUsageCard({
+export function CodexUsageCard({
   account,
   busy,
   pinned,
@@ -4261,8 +4264,12 @@ function CodexUsageCard({
   onReauthenticate,
   onTogglePin,
 }: CodexUsageCardProps) {
+  const windows = getCodexWindows(account.quota);
+  const { availableLimitResets } = account.quota;
+  const showPlaceholder = windows.length === 0 && !account.requiresReauthentication && !account.quotaQueryLastError;
+
   return (
-    <article className="usage-card">
+    <article className="usage-card usage-card--codex">
       <div className="usage-card__header">
         <div>
           <span className="usage-card__provider">
@@ -4272,7 +4279,7 @@ function CodexUsageCard({
           <h2>{account.email}</h2>
           <p>
             {formatCodexAuthMode(account.authMode)}
-            {account.plan ? ` · ${formatPlan(account.plan)}` : ''}
+            {account.plan ? ` · ${formatCodexPlan(account.plan)}` : ''}
           </p>
         </div>
         <div className="button-row usage-card__actions">
@@ -4292,20 +4299,29 @@ function CodexUsageCard({
         </div>
       </div>
 
-      <div className="usage-card__rows">
-        <CodexMetricRow
-          label="5 Hour Limit"
-          remaining={account.quota.hourlyRemainingPercent}
-          resetAt={account.quota.hourlyResetAt}
-          windowMinutes={account.quota.hourlyWindowMinutes}
-        />
-        <CodexMetricRow
-          label="Weekly Limit"
-          remaining={account.quota.weeklyRemainingPercent}
-          resetAt={account.quota.weeklyResetAt}
-          windowMinutes={account.quota.weeklyWindowMinutes}
-        />
-      </div>
+      {windows.length > 0 || availableLimitResets != null || showPlaceholder ? (
+        <div className="usage-card__rows">
+          {windows.map((limit) => (
+            <CodexMetricRow
+              key={limit.slot}
+              label={limit.label}
+              remaining={limit.remaining}
+              resetAt={limit.resetAt}
+              windowMinutes={limit.windowMinutes}
+              unavailable={limit.remaining == null}
+            />
+          ))}
+          {showPlaceholder ? <p>No usage data yet</p> : null}
+          {availableLimitResets != null ? (
+            <div className="usage-metric--credits">
+              <div className="usage-metric__line">
+                <span>Available limit resets</span>
+                <strong>{availableLimitResets}</strong>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {account.requiresReauthentication ? (
         <ReauthenticationAlert
@@ -4714,17 +4730,24 @@ interface CodexMetricRowProps {
   remaining?: number | null;
   resetAt?: number | null;
   windowMinutes?: number | null;
+  unavailable?: boolean;
 }
 
-function CodexMetricRow({ label, remaining, resetAt, windowMinutes }: CodexMetricRowProps) {
+function CodexMetricRow({ label, remaining, resetAt, windowMinutes, unavailable }: CodexMetricRowProps) {
   const windowText = windowMinutes ? `${formatWindowMinutes(windowMinutes)} window` : 'Window unknown';
-  const resetText = formatResetLine(resetAt);
+  const details = [
+    windowMinutes || !unavailable ? windowText : null,
+    resetAt || !unavailable ? formatResetLine(resetAt) : null,
+  ].filter(Boolean).join(' · ');
 
   return (
     <UsageMetric
       label={label}
       usedPercent={remaining == null ? null : 100 - remaining}
-      meta={[`${windowText} · ${resetText}`]}
+      hideBar={unavailable}
+      inactive={unavailable}
+      value={unavailable ? '—' : undefined}
+      meta={details ? [details] : []}
     />
   );
 }
@@ -4799,6 +4822,17 @@ function formatPlan(plan: string) {
   if (lower.includes('individual')) return 'Pro';
   if (lower.includes('pro_plus') || lower.includes('pro+')) return 'Pro+';
   return plan.replace(/_/g, ' ');
+}
+
+function formatCodexPlan(plan: string) {
+  switch (plan.toLowerCase()) {
+    case 'prolite': return 'Pro Lite';
+    case 'team': return 'Team';
+    case 'plus': return 'Plus';
+    case 'pro': return 'Pro';
+    case 'free': return 'Free';
+    default: return formatPlan(plan);
+  }
 }
 
 function formatCodexAuthMode(authMode: string) {

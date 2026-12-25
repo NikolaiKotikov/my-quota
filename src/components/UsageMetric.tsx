@@ -22,9 +22,12 @@ interface UsageMetricProps {
   meta?: ReactNode[];
   emphasized?: boolean;
   inactive?: boolean;
+  hideBar?: boolean;
 }
 
-export function UsageMetric({ label, usedPercent, value, included = false, meta = [], emphasized = false, inactive = false }: UsageMetricProps) {
+export function UsageMetric({
+  label, usedPercent, value, included = false, meta = [], emphasized = false, inactive = false, hideBar = false,
+}: UsageMetricProps) {
   const mode = useContext(UsageDisplayContext);
   const used = included ? 0 : usedPercent == null ? null : clampPercent(usedPercent);
   const shown = used == null ? null : displayPercentFromUsed(used, mode);
@@ -43,9 +46,11 @@ export function UsageMetric({ label, usedPercent, value, included = false, meta 
         <span>{label}</span>
         <strong>{text}</strong>
       </div>
-      <div className="usage-metric__bar" aria-hidden="true">
-        <span style={{ width: `${shown ?? 0}%` }} />
-      </div>
+      {hideBar ? null : (
+        <div className="usage-metric__bar" aria-hidden="true">
+          <span style={{ width: `${shown ?? 0}%` }} />
+        </div>
+      )}
       {meta.map((line, index) => (
         <div key={index} className="usage-metric__meta">{line}</div>
       ))}

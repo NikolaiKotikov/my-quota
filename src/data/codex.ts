@@ -1,12 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export interface CodexQuotaSummary {
+  // Historical storage keys refer to slots. Durations come from the window itself.
   hourlyRemainingPercent?: number | null;
   hourlyResetAt?: number | null;
   hourlyWindowMinutes?: number | null;
   weeklyRemainingPercent?: number | null;
   weeklyResetAt?: number | null;
   weeklyWindowMinutes?: number | null;
+  primaryWindowPresent?: boolean;
+  secondaryWindowPresent?: boolean;
+  availableLimitResets?: number | null;
 }
 
 export interface CodexAccountSummary {

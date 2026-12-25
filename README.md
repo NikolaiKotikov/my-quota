@@ -60,6 +60,7 @@ Every provider saves its raw auth info in the Rust backend and only secure accou
 - System tray with compact usage for every connected account, background refresh, and click-to-restore behavior
 - Opt-in desktop notifications when a quota drops below a configurable threshold
 - Account Pages for providers with refresh and delete buttons
+- Codex cards show each plan's actual usage windows and the number of available limit resets when reported
 - Clear Codex, Claude Code, and Grok reauthentication prompts when saved authorization expires
 - Antigravity AI credit display when credits are available
 - Tauri desktop shell

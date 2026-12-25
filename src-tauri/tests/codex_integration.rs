@@ -2,7 +2,7 @@ use base64::Engine;
 use quota_lib::codex::{
     apply_codex_token_response_for_test, build_codex_oauth_start_for_test,
     classify_codex_refresh_failure_for_test, import_codex_from_auth_dir_for_test,
-    parse_codex_quota_for_test, CodexAccountIndex,
+    parse_codex_quota_for_test, CodexAccountIndex, CodexQuotaSummary,
 };
 use serde_json::json;
 use std::fs;
@@ -151,6 +151,7 @@ fn builds_codex_oauth_start_with_pkce_state_and_local_callback() {
 fn parses_codex_usage_windows_into_remaining_percentages() {
     let raw = json!({
         "plan_type": "plus",
+        "rate_limit_reset_credits": { "available_count": 0 },
         "rate_limit": {
             "primary_window": {
                 "used_percent": 35,
@@ -174,6 +175,69 @@ fn parses_codex_usage_windows_into_remaining_percentages() {
     assert_eq!(parsed.quota.weekly_remaining_percent, Some(20));
     assert_eq!(parsed.quota.weekly_window_minutes, Some(10080));
     assert!(parsed.quota.weekly_reset_at.is_some());
+    assert_eq!(parsed.quota.available_limit_resets, Some(0));
+}
+
+#[test]
+fn round_trips_a_single_weekly_window_and_reset_count() {
+    let parsed = parse_codex_quota_for_test(&json!({
+        "plan_type": "prolite",
+        "rate_limit": {
+            "primary_window": { "limit_window_seconds": 604800, "used_percent": 24 },
+            "secondary_window": null
+        },
+        "rate_limit_reset_credits": { "available_count": 3, "total_earned_count": 5 }
+    }))
+    .unwrap();
+
+    let stored = serde_json::to_value(&parsed.quota).unwrap();
+    assert_eq!(stored["hourlyWindowMinutes"], 10080);
+    assert_eq!(stored["hourlyRemainingPercent"], 76);
+    assert_eq!(stored["secondaryWindowPresent"], false);
+    assert_eq!(stored["availableLimitResets"], 3);
+    let restored: CodexQuotaSummary = serde_json::from_value(stored).unwrap();
+    assert_eq!(restored, parsed.quota);
+}
+
+#[test]
+fn distinguishes_missing_usage_from_zero() {
+    let quota = parse_codex_quota_for_test(&json!({
+        "rate_limit": {
+            "primary_window": { "limit_window_seconds": 18000, "reset_at": 1771736400 },
+            "secondary_window": { "used_percent": 0 }
+        }
+    }))
+    .unwrap()
+    .quota;
+    assert_eq!(quota.hourly_remaining_percent, None);
+    assert_eq!(quota.hourly_reset_at, Some(1771736400));
+    assert_eq!(quota.weekly_remaining_percent, Some(100));
+    assert_eq!(quota.available_limit_resets, None);
+}
+
+#[test]
+fn reads_saved_quota_without_window_flags_or_reset_count() {
+    let old: CodexQuotaSummary = serde_json::from_value(json!({
+        "hourlyRemainingPercent": 41,
+        "hourlyWindowMinutes": 10080
+    }))
+    .unwrap();
+    assert_eq!(old.hourly_window_minutes, Some(10080));
+    assert_eq!(old.hourly_remaining_percent, Some(41));
+    assert_eq!(old.available_limit_resets, None);
+}
+
+#[test]
+fn distinguishes_an_empty_window_from_an_absent_one() {
+    let parsed = parse_codex_quota_for_test(&json!({
+        "rate_limit": { "secondary_window": {} },
+        "rate_limit_reset_credits": null
+    }))
+    .unwrap();
+    assert!(!parsed.quota.primary_window_present);
+    assert!(parsed.quota.secondary_window_present);
+    assert_eq!(parsed.quota.weekly_remaining_percent, None);
+    assert_eq!(parsed.quota.available_limit_resets, None);
 }
 
 #[test]

@@ -106,14 +106,19 @@ pub struct CodexAccountSummary {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct CodexQuotaSummary {
+    // Keep the stored keys. "hourly" and "weekly" are the primary and secondary
+    // slots even when the first (or only) window is a week long.
     pub hourly_remaining_percent: Option<i32>,
     pub hourly_reset_at: Option<i64>,
     pub hourly_window_minutes: Option<i64>,
     pub weekly_remaining_percent: Option<i32>,
     pub weekly_reset_at: Option<i64>,
     pub weekly_window_minutes: Option<i64>,
+    pub primary_window_present: bool,
+    pub secondary_window_present: bool,
+    pub available_limit_resets: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -198,6 +203,12 @@ struct CodexJwtAuthData {
 struct UsageResponse {
     plan_type: Option<String>,
     rate_limit: Option<RateLimitInfo>,
+    rate_limit_reset_credits: Option<RateLimitResetCredits>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RateLimitResetCredits {
+    available_count: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1103,18 +1114,23 @@ fn parse_quota_from_value(value: &serde_json::Value) -> Result<ParsedCodexQuota,
     Ok(ParsedCodexQuota {
         plan: normalize_optional(usage.plan_type),
         quota: CodexQuotaSummary {
-            hourly_remaining_percent: primary.map(remaining_percent),
+            hourly_remaining_percent: primary.and_then(remaining_percent),
             hourly_reset_at: primary.and_then(reset_at),
             hourly_window_minutes: primary.and_then(window_minutes),
-            weekly_remaining_percent: secondary.map(remaining_percent),
+            weekly_remaining_percent: secondary.and_then(remaining_percent),
             weekly_reset_at: secondary.and_then(reset_at),
             weekly_window_minutes: secondary.and_then(window_minutes),
+            primary_window_present: primary.is_some(),
+            secondary_window_present: secondary.is_some(),
+            available_limit_resets: usage
+                .rate_limit_reset_credits
+                .and_then(|credits| credits.available_count),
         },
     })
 }
 
-fn remaining_percent(window: &WindowInfo) -> i32 {
-    100 - window.used_percent.unwrap_or(0).clamp(0, 100)
+fn remaining_percent(window: &WindowInfo) -> Option<i32> {
+    Some(100 - window.used_percent?.clamp(0, 100))
 }
 
 fn window_minutes(window: &WindowInfo) -> Option<i64> {

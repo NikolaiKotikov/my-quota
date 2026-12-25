@@ -495,6 +495,20 @@ code {
   white-space: nowrap;
 }
 
+.usage-card--codex .reauthentication-alert {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.usage-card--codex .reauthentication-alert > div {
+  flex: 1 1 180px;
+}
+
+.usage-card--codex .reauthentication-alert button {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .usage-card__actions button {
   width: 34px;
   padding: 0;
@@ -1281,6 +1295,28 @@ code {
 .dashboard-view--list .usage-metric__meta {
   text-align: right;
   white-space: nowrap;
+}
+
+@media (min-width: 901px) {
+  :is(.accounts-grid--list, .dashboard-view--list) .usage-card--codex .usage-card__rows {
+    container: codex-rows / inline-size;
+  }
+
+  .usage-card--codex .usage-metric__meta {
+    grid-column: -2 / -1;
+    white-space: normal;
+  }
+}
+
+@container codex-rows (max-width: 560px) {
+  .usage-card--codex .usage-metric {
+    grid-template-columns: 190px 1fr;
+    row-gap: 4px;
+  }
+
+  .usage-card--codex .usage-metric__meta {
+    grid-column: 1 / -1;
+  }
 }
 
 .integration-list {

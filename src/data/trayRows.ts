@@ -1,6 +1,7 @@
 import type { AntigravityAccountSummary } from './antigravity';
 import type { ClaudeAccountSummary } from './claude';
 import type { CodexAccountSummary } from './codex';
+import { getCodexWindows } from './codexQuota.ts';
 import type { CursorAccountSummary } from './cursor';
 import type { GitHubCopilotAccountSummary } from './githubCopilot';
 import type { GrokAccountSummary } from './grok';
@@ -33,7 +34,6 @@ function clampPercent(value: number): number {
   return Math.round(Math.max(0, Math.min(100, value)));
 }
 
-// Value-only helpers stay local so this module runs under Node's type stripping in tests.
 function percentText(label: string, usedPercent: number, mode: UsageDisplayMode): string {
   const usedValue = clampPercent(usedPercent);
   return mode === 'used' ? `${label} ${usedValue}% used` : `${label} ${100 - usedValue}% left`;
@@ -73,10 +73,11 @@ function formatCopilotRows(accounts: GitHubCopilotAccountSummary[], mode: UsageD
 }
 
 function formatCodexRows(accounts: CodexAccountSummary[], mode: UsageDisplayMode): string[] {
-  return accounts.map((account) => compactRow('Codex', account.email, [
-    remaining('5h', account.quota.hourlyRemainingPercent, mode),
-    remaining('Week', account.quota.weeklyRemainingPercent, mode),
-  ]));
+  return accounts.map((account) => {
+    const metrics = getCodexWindows(account.quota).map((limit) =>
+      remaining(limit.shortLabel, limit.remaining, mode) ?? `${limit.shortLabel} —`);
+    return compactRow('Codex', account.email, metrics);
+  });
 }
 
 function formatAntigravityRows(accounts: AntigravityAccountSummary[], mode: UsageDisplayMode): string[] {

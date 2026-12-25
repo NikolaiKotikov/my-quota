@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:tray": "node --experimental-strip-types --test tests/trayRows.test.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
