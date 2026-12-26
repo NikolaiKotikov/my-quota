@@ -8,6 +8,8 @@ use tauri::{
 
 type Size = LogicalSize<u32>;
 const FILE_NAME: &str = "startup-window-size.json";
+// Only constrain the startup preference. The window manager handles manual resizing.
+const MIN_STARTUP_SIZE: Size = Size::new(640, 620);
 
 // Registered before the single-instance plugin starts accepting launches.
 // A manual launch or Show Quota can arrive before the first frame is ready.
@@ -143,11 +145,6 @@ fn normal_geometry(window: &Window) -> Option<Geometry> {
 }
 
 fn limits(window: &Window, normal_frame: PhysicalSize<u32>) -> Limits {
-    let config = &window.config().app.windows[0];
-    let minimum = Size::new(
-        config.min_width.unwrap_or(1.) as u32,
-        config.min_height.unwrap_or(1.) as u32,
-    );
     let geometry = normal_geometry(window);
     let can_use_current_size = geometry.is_some();
     let frame = geometry.map_or(normal_frame, |g| g.frame);
@@ -160,10 +157,11 @@ fn limits(window: &Window, normal_frame: PhysicalSize<u32>) -> Limits {
     let maximum = if let Some(monitor) = monitor {
         available_size(monitor.work_area().size, frame, monitor.scale_factor())
     } else {
+        let config = &window.config().app.windows[0];
         Size::new(config.width as u32, config.height as u32)
     };
     Limits {
-        minimum: fit(minimum, maximum),
+        minimum: fit(MIN_STARTUP_SIZE, maximum),
         maximum,
         can_use_current_size,
         frame,
@@ -231,7 +229,6 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
 
     // Set the initial size before showing the window. Restoring from the tray
     // simply shows the existing window with its current size.
-    let _ = window.set_min_size(Some(limits.minimum));
     let initial = limits.clamp(size);
     if gtk.display().backend().is_wayland() {
         // GNOME can auto-maximize a large resizable window on first map.
@@ -313,11 +310,6 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if previous == next {
         return;
     }
-    if next.can_use_current_size
-        && (!previous.can_use_current_size || previous.minimum != next.minimum)
-    {
-        let _ = window.set_min_size(Some(next.minimum));
-    }
     if initial && next.can_use_current_size && next.clamp(size) != previous.clamp(size) {
         let _ = window.set_size(next.clamp(size));
     }
@@ -381,11 +373,20 @@ mod tests {
 
     fn normal_limits() -> Limits {
         Limits {
-            minimum: Size::new(640, 620),
+            minimum: MIN_STARTUP_SIZE,
             maximum: Size::new(1280, 720),
             can_use_current_size: true,
             frame: PhysicalSize::default(),
         }
+    }
+
+    #[test]
+    fn main_window_allows_manual_resizing_without_a_configured_minimum() {
+        let config: tauri::Config =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = &config.app.windows[0];
+        assert!(main.resizable);
+        assert_eq!((main.min_width, main.min_height), (None, None));
     }
 
     #[test]
@@ -410,6 +411,7 @@ mod tests {
             ..normal_limits()
         };
         assert_eq!(small.clamp(saved), maximum);
+        assert_eq!(small.clamp(Size::new(360, 300)), Size::new(640, 580));
         assert_eq!(normal_limits().clamp(saved), Size::new(1280, 720));
         let large = Limits {
             maximum: Size::new(1920, 1040),
@@ -439,6 +441,23 @@ mod tests {
         limits.can_use_current_size = false;
         assert!(limits.apply(saved, Change::Current, Some(current)).is_err());
         assert_eq!(limits.apply(saved, Change::Reset, None).unwrap(), None);
+    }
+
+    #[test]
+    fn capturing_a_small_window_raises_only_the_dimensions_below_the_startup_minimum() {
+        let saved = Size::new(1180, 834);
+        for (current, expected) in [
+            (Size::new(500, 700), Size::new(640, 700)),
+            (Size::new(900, 400), Size::new(900, 620)),
+            (Size::new(360, 300), Size::new(640, 620)),
+        ] {
+            assert_eq!(
+                normal_limits()
+                    .apply(saved, Change::Current, Some(current))
+                    .unwrap(),
+                Some(expected)
+            );
+        }
     }
 
     #[test]
