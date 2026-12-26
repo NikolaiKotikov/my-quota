@@ -15,6 +15,17 @@ mod tray;
 mod window_opacity;
 
 pub fn run() {
+    // GTK 3 ignores keep-above requests on native Wayland. Prefer XWayland
+    // on GNOME, keeping GTK's fallback and any explicit GDK_BACKEND choice.
+    // This only affects Quota, not browsers or other processes it starts.
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("GNOME"))
+    }) {
+        gtk::gdk::set_allowed_backends("x11,*");
+    }
+
     let launch = autostart::launch_mode(std::env::args_os());
     tauri::Builder::default()
         .manage(refresh_alarm::RefreshAlarm::default())

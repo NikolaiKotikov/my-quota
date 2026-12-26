@@ -1,10 +1,13 @@
 use crate::startup_window::StartupVisibility;
 use gtk::{
-    cairo,
-    prelude::{GtkWindowExt, WidgetExt},
+    cairo, gdk,
+    prelude::{DisplayExtManual, GtkWindowExt, WidgetExt},
 };
 use serde::Deserialize;
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -23,6 +26,7 @@ pub struct TrayMenuState {
     menu: Menu<Wry>,
     refresh: MenuItem<Wry>,
     click_through: CheckMenuItem<Wry>,
+    pinned_by_click_through: AtomicBool,
     update_lock: Mutex<()>,
 }
 
@@ -83,6 +87,7 @@ fn build_menu(app: &AppHandle, window: &gtk::ApplicationWindow) -> tauri::Result
         menu,
         refresh,
         click_through,
+        pinned_by_click_through: AtomicBool::new(false),
         update_lock: Mutex::new(()),
     };
     update_usage(
@@ -95,9 +100,14 @@ fn build_menu(app: &AppHandle, window: &gtk::ApplicationWindow) -> tauri::Result
         },
     )?;
 
-    // Wayland creates a new surface after the window has been hidden.
+    // Hiding the window can reset its stacking order and input region.
+    // Reapply both without recording our own pin as a manual one.
     let toggle = state.click_through.clone();
-    window.connect_map(move |window| apply_click_through(window, &toggle));
+    window.connect_map(move |window| {
+        if matches!(toggle.is_checked(), Ok(true)) {
+            set_window_mode(window, true);
+        }
+    });
     Ok(state)
 }
 
@@ -116,11 +126,11 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
                 let _ = app.emit("tray-refresh-requested", ());
             }
             CLICK_THROUGH_MENU_ID => {
-                let toggle = &app.state::<TrayMenuState>().click_through;
+                let state = app.state::<TrayMenuState>();
                 if let Ok(window) = main.gtk_window() {
-                    apply_click_through(&window, toggle);
-                } else if let Ok(enabled) = toggle.is_checked() {
-                    let _ = toggle.set_checked(!enabled);
+                    apply_click_through(&window, &state);
+                } else if let Ok(enabled) = state.click_through.is_checked() {
+                    let _ = state.click_through.set_checked(!enabled);
                 }
             }
             SHOW_MENU_ID => show_main_window(app),
@@ -158,10 +168,46 @@ pub fn update_tray_menu(
     update_usage(&app, &state, &snapshot).map_err(|error| error.to_string())
 }
 
-fn apply_click_through(window: &gtk::ApplicationWindow, toggle: &CheckMenuItem<Wry>) {
-    let Ok(enabled) = toggle.is_checked() else {
+fn is_above(window: &gtk::ApplicationWindow) -> bool {
+    let Some(surface) = window.window() else {
+        return false;
+    };
+    // Mutter can set _NET_WM_STATE_ABOVE without updating GDK's ABOVE flag.
+    // GDK translates the 32-bit X11 atoms to native pointer-sized GdkAtoms.
+    let above = gdk::Atom::intern("_NET_WM_STATE_ABOVE")
+        .value()
+        .to_ne_bytes();
+    gdk::property_get(
+        &surface,
+        &gdk::Atom::intern("_NET_WM_STATE"),
+        &gdk::SELECTION_TYPE_ATOM,
+        0,
+        4096,
+        0,
+    )
+    .is_some_and(|(_, _, bytes)| bytes.chunks_exact(above.len()).any(|atom| atom == above))
+}
+
+fn apply_click_through(window: &gtk::ApplicationWindow, state: &TrayMenuState) {
+    let Ok(enabled) = state.click_through.is_checked() else {
         return;
     };
+    if window.display().backend().is_x11() {
+        if enabled {
+            state
+                .pinned_by_click_through
+                .store(!is_above(window), Ordering::Relaxed);
+        } else if state.pinned_by_click_through.swap(false, Ordering::Relaxed) {
+            window.set_keep_above(false);
+        }
+    }
+    set_window_mode(window, enabled);
+}
+
+fn set_window_mode(window: &gtk::ApplicationWindow, enabled: bool) {
+    if enabled {
+        window.set_keep_above(true);
+    }
     // GTK intersects this region with the frame, including the title bar.
     // Removing it restores GTK's normal input area, excluding drop shadows.
     window.input_shape_combine_region(enabled.then(cairo::Region::create).as_ref());
@@ -276,7 +322,7 @@ mod tests {
         let state = build_menu(app.handle(), &window).unwrap();
         assert!(!state.click_through.is_checked().unwrap());
         state.click_through.set_checked(true).unwrap();
-        apply_click_through(&window, &state.click_through);
+        apply_click_through(&window, &state);
         assert!(!window.is_visible());
         assert!(!window.accepts_focus());
         assert!(!window.gets_focus_on_map());
@@ -298,7 +344,7 @@ mod tests {
         assert!(!next.click_through.is_checked().unwrap());
 
         state.click_through.set_checked(false).unwrap();
-        apply_click_through(&window, &state.click_through);
+        apply_click_through(&window, &state);
         assert!(!window.is_visible());
         assert!(window.accepts_focus());
         assert!(window.gets_focus_on_map());
