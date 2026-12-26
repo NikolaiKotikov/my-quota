@@ -4,10 +4,7 @@ use gtk::{
     prelude::{DisplayExtManual, GtkWindowExt, WidgetExt},
 };
 use serde::Deserialize;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -26,8 +23,14 @@ pub struct TrayMenuState {
     menu: Menu<Wry>,
     refresh: MenuItem<Wry>,
     click_through: CheckMenuItem<Wry>,
-    pinned_by_click_through: AtomicBool,
+    restore_window: Arc<Mutex<Option<WindowRestore>>>,
     update_lock: Mutex<()>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct WindowRestore {
+    pinned: bool,
+    maximized: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,7 +90,7 @@ fn build_menu(app: &AppHandle, window: &gtk::ApplicationWindow) -> tauri::Result
         menu,
         refresh,
         click_through,
-        pinned_by_click_through: AtomicBool::new(false),
+        restore_window: Arc::default(),
         update_lock: Mutex::new(()),
     };
     update_usage(
@@ -101,13 +104,23 @@ fn build_menu(app: &AppHandle, window: &gtk::ApplicationWindow) -> tauri::Result
     )?;
 
     // Hiding the window can reset its stacking order and input region.
-    // Reapply both without recording our own pin as a manual one.
     let toggle = state.click_through.clone();
-    window.connect_map(move |window| {
+    let restore = state.restore_window.clone();
+    let reapply = move |window: &gtk::ApplicationWindow| {
         if matches!(toggle.is_checked(), Ok(true)) {
-            set_window_mode(window, true);
+            pin_window(window, &restore);
+            set_input_passthrough(window, true);
         }
-    });
+    };
+    window.connect_map(reapply.clone());
+    // GTK can report maximization only after a hidden window reappears.
+    if window.display().backend().is_x11() && crate::is_gnome() {
+        window.connect_is_maximized_notify(move |window| {
+            if window.is_maximized() {
+                reapply(window);
+            }
+        });
+    }
     Ok(state)
 }
 
@@ -168,7 +181,7 @@ pub fn update_tray_menu(
     update_usage(&app, &state, &snapshot).map_err(|error| error.to_string())
 }
 
-fn is_above(window: &gtk::ApplicationWindow) -> bool {
+fn is_pinned_on_x11(window: &gtk::ApplicationWindow) -> bool {
     let Some(surface) = window.window() else {
         return false;
     };
@@ -188,26 +201,49 @@ fn is_above(window: &gtk::ApplicationWindow) -> bool {
     .is_some_and(|(_, _, bytes)| bytes.chunks_exact(above.len()).any(|atom| atom == above))
 }
 
+fn pin_window(window: &gtk::ApplicationWindow, restore: &Mutex<Option<WindowRestore>>) {
+    if !window.display().backend().is_x11() {
+        return;
+    }
+    let unmaximize = window.is_maximized() && crate::is_gnome();
+    {
+        // On remap, don't mistake our own pin for a manual one.
+        let mut restore = restore.lock().unwrap();
+        let previous = restore.get_or_insert_with(|| WindowRestore {
+            pinned: is_pinned_on_x11(window),
+            maximized: false,
+        });
+        previous.maximized |= unmaximize;
+    }
+    // Mutter accepts ABOVE on a maximized window but still allows it
+    // to fall behind other windows. Request ABOVE again after unmaximizing.
+    if unmaximize {
+        window.set_keep_above(false);
+        window.unmaximize();
+    }
+    window.set_keep_above(true);
+}
+
 fn apply_click_through(window: &gtk::ApplicationWindow, state: &TrayMenuState) {
     let Ok(enabled) = state.click_through.is_checked() else {
         return;
     };
-    if window.display().backend().is_x11() {
-        if enabled {
-            state
-                .pinned_by_click_through
-                .store(!is_above(window), Ordering::Relaxed);
-        } else if state.pinned_by_click_through.swap(false, Ordering::Relaxed) {
-            window.set_keep_above(false);
+    if enabled {
+        pin_window(window, &state.restore_window);
+    } else {
+        let previous = state.restore_window.lock().unwrap().take();
+        if let Some(previous) = previous {
+            // GTK may have cleared a manual pin while the window was hidden.
+            window.set_keep_above(previous.pinned);
+            if previous.maximized {
+                window.maximize();
+            }
         }
     }
-    set_window_mode(window, enabled);
+    set_input_passthrough(window, enabled);
 }
 
-fn set_window_mode(window: &gtk::ApplicationWindow, enabled: bool) {
-    if enabled {
-        window.set_keep_above(true);
-    }
+fn set_input_passthrough(window: &gtk::ApplicationWindow, enabled: bool) {
     // GTK intersects this region with the frame, including the title bar.
     // Removing it restores GTK's normal input area, excluding drop shadows.
     window.input_shape_combine_region(enabled.then(cairo::Region::create).as_ref());
@@ -320,9 +356,17 @@ mod tests {
             .unwrap();
         let window = gtk::ApplicationWindow::builder().build();
         let state = build_menu(app.handle(), &window).unwrap();
+        let x11 = window.display().backend().is_x11();
         assert!(!state.click_through.is_checked().unwrap());
         state.click_through.set_checked(true).unwrap();
         apply_click_through(&window, &state);
+        assert_eq!(
+            *state.restore_window.lock().unwrap(),
+            x11.then_some(WindowRestore {
+                pinned: false,
+                maximized: false,
+            })
+        );
         assert!(!window.is_visible());
         assert!(!window.accepts_focus());
         assert!(!window.gets_focus_on_map());
@@ -345,9 +389,43 @@ mod tests {
 
         state.click_through.set_checked(false).unwrap();
         apply_click_through(&window, &state);
+        assert!(state.restore_window.lock().unwrap().is_none());
         assert!(!window.is_visible());
         assert!(window.accepts_focus());
         assert!(window.gets_focus_on_map());
+
+        if x11 {
+            check_manual_pin_is_preserved(&window, &state);
+        }
+    }
+
+    fn check_manual_pin_is_preserved(window: &gtk::ApplicationWindow, state: &TrayMenuState) {
+        // Model the window manager's state without requiring a running WM.
+        window.realize();
+        gdk::property_change(
+            &window.window().unwrap(),
+            &gdk::Atom::intern("_NET_WM_STATE"),
+            &gdk::SELECTION_TYPE_ATOM,
+            32,
+            gdk::PropMode::Replace,
+            gdk::ChangeData::ULongs(&[
+                gdk::Atom::intern("_NET_WM_STATE_STICKY").value() as _,
+                gdk::Atom::intern("_NET_WM_STATE_ABOVE").value() as _,
+            ]),
+        );
+        assert!(is_pinned_on_x11(window));
+        for enabled in [true, false] {
+            state.click_through.set_checked(enabled).unwrap();
+            apply_click_through(window, state);
+            assert_eq!(
+                *state.restore_window.lock().unwrap(),
+                enabled.then_some(WindowRestore {
+                    pinned: true,
+                    maximized: false,
+                })
+            );
+            assert!(is_pinned_on_x11(window));
+        }
     }
 
     #[test]
