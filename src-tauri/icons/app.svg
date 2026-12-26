@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 128 128">
+  <title>Quota</title>
+  <defs>
+    <linearGradient id="body" x2="0.35" y2="1">
+      <stop stop-color="#343b41"/><stop offset="0.55" stop-color="#1b2024"/><stop offset="1" stop-color="#101316"/>
+    </linearGradient>
+    <linearGradient id="lip" x2="0" y2="1">
+      <stop stop-color="#697079"/><stop offset="0.62" stop-color="#383e46"/><stop offset="1" stop-color="#292e33"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="0.25" x2="0.70" y2="1">
+      <stop stop-color="#f2ff91"/><stop offset="0.45" stop-color="#e7ff5f"/><stop offset="1" stop-color="#bbf937"/>
+    </linearGradient>
+    <linearGradient id="ash" x1="0" x2="0.45" y2="1">
+      <stop stop-color="#87929b"/><stop offset="1" stop-color="#58636b"/>
+    </linearGradient>
+    <path id="letter" d="M58 20.12 A39 39 0 1 0 82.29 91.69 L89 99.5 H109 L80 65 H60 L71.25 78.47 A22 22 0 1 1 58 37.21Z"/>
+    <path id="last" d="M64 20.12 A39 39 0 0 1 95.6 77 L82.92 60.88 A22 22 0 0 0 64 37.21Z"/>
+  </defs>
+  <rect x="5" y="7" width="118" height="117" rx="29" fill="#06080a"/>
+  <rect x="5" y="4" width="118" height="116" rx="29" fill="url(#lip)"/>
+  <rect x="6" y="5.6" width="116" height="113.4" rx="28" fill="url(#body)"/>
+  <use xlink:href="#last" y="2.5" fill="#090d10"/>
+  <use xlink:href="#last" fill="url(#ash)"/>
+  <use xlink:href="#letter" y="2.5" fill="#7f9f23"/>
+  <path d="M109 99.5v2.5H89v-2.5Z" fill="#7f9f23"/>
+  <use xlink:href="#letter" fill="url(#lime)"/>
+</svg>

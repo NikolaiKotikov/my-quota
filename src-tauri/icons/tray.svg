@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Quota tray</title>
+  <g transform="translate(-.6 -.4) scale(1.11)" fill="#fff">
+    <path d="M6.65 1.02A6.3 6.3 0 1 0 10.53 12.65L11.66 14H14.91L9.9 8H6.65L8.8 10.58A3.65 3.65 0 1 1 6.65 3.69Z"/>
+    <path d="M7.75 1.02A6.3 6.3 0 0 1 12.91 9.96L10.83 7.46A3.65 3.65 0 0 0 7.75 3.69Z"/>
+  </g>
+</svg>
