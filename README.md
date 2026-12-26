@@ -30,6 +30,8 @@ Quota stores account files, including credentials, in `~/.quota`. The Rust backe
 - Click an account name to choose its HTTPS page, default browser or Chrome profile. Use **Browser settings** in the card menu to change the selection. **Reauthenticate** for Codex checks that the new sign-in matches the account.
 - **Settings** controls the theme, used or remaining percentages and startup window size. When both providers have accounts, you can reorder or hide their dashboard sections.
 - **Settings → Appearance → Window opacity** adjusts the entire window, including the title bar, text, controls and dialogs, from 30% to 100% in one-point steps. The first launch after switching from background opacity starts at 100%. Quota remembers your new setting. **Reset** restores 100%. On X11, the slider requires a compositor and an RGBA visual. Quota keeps your preference when transparency is unavailable.
+- To watch usage while working in another app, set the opacity, choose **Always on Top** in the window manager's title bar menu, then check **Click-through** in the system tray. Clicks, scrolling and drags pass through the entire window, including the title bar. Uncheck **Click-through** in the tray to interact with Quota again. The mode lasts until you quit Quota.
+- In **Click-through** mode, **Show Quota** shows a hidden window without requesting focus. On GNOME Wayland, showing a hidden window can still activate it and clear **Always on Top**. Restore a minimized window from the desktop overview.
 - Closing the window keeps Quota running in the system tray. Select **Quit Quota** to exit.
 
 ## Development
