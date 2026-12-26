@@ -958,16 +958,6 @@ code {
   font-size: 1rem;
 }
 
-.settings-grid {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: 1fr 1fr;
-}
-
-.settings-section:first-child {
-  grid-column: 1 / -1;
-}
-
 .settings-section {
   display: grid;
   align-content: start;
@@ -1013,10 +1003,9 @@ code {
   border-top: 1px solid var(--line);
 }
 
-.settings-row,
-.settings-action {
+.settings-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   padding: 13px 0;
@@ -1026,45 +1015,12 @@ code {
   border-top: 1px solid var(--line-soft);
 }
 
-.settings-row--control {
-  align-items: flex-start;
-}
-
-.settings-row span {
+.settings-row > span {
   color: var(--subtle);
   font-size: 0.76rem;
   font-weight: 760;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.settings-row strong {
-  color: var(--text);
-  font-size: 0.9rem;
-  font-weight: 700;
-  text-align: right;
-}
-
-.settings-action {
-  border-top: 1px solid var(--line);
-}
-
-.settings-action div {
-  display: grid;
-  gap: 5px;
-}
-
-.settings-action strong {
-  font-size: 0.95rem;
-}
-
-.settings-action span {
-  color: var(--muted);
-  font-size: 0.84rem;
-}
-
-.settings-action .export-warning {
-  color: var(--warning);
 }
 
 .segmented-control {
@@ -1093,28 +1049,9 @@ code {
   color: var(--text);
 }
 
-.toggle-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--text);
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
-.toggle-control input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
-
-.toggle-control span,
 .number-control span {
   color: var(--text);
-  font-size: 0.9rem;
   font-weight: 700;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .number-control {
@@ -1125,7 +1062,8 @@ code {
 }
 
 .number-control input {
-  width: 92px;
+  width: 82px;
+  font-variant-numeric: tabular-nums;
   min-height: 34px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1133,11 +1071,6 @@ code {
   color: var(--text);
   padding: 0 10px;
   text-align: right;
-}
-
-.number-control input:disabled {
-  color: var(--subtle);
-  opacity: 0.6;
 }
 
 .startup-window {
@@ -1155,11 +1088,6 @@ code {
   flex-wrap: wrap;
   gap: 12px;
   font-size: 0.9rem;
-}
-
-.startup-window .number-control input {
-  width: 82px;
-  font-variant-numeric: tabular-nums;
 }
 
 .startup-window__reset {
@@ -1322,16 +1250,6 @@ code {
   line-height: 1.5;
 }
 
-@media (max-width: 1040px) {
-  .settings-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .settings-section:first-child {
-    grid-column: auto;
-  }
-}
-
 @media (max-width: 720px) {
   .app-shell {
     --page-padding: 16px;
@@ -1341,14 +1259,8 @@ code {
     padding-bottom: 34px;
   }
 
-  .settings-row,
-  .settings-action {
-    align-items: flex-start;
+  .settings-row {
     flex-direction: column;
-  }
-
-  .settings-row strong {
-    text-align: left;
   }
 
   .segmented-control {

@@ -233,22 +233,6 @@ test('Grok never falls back to another browser when a bound profile goes missing
   assert.equal(fallback.mock.callCount(), 0);
 });
 
-test('the safe export contains no browser preferences', async (t) => {
-  const { click } = await mount(t, { list_codex_accounts: list(account) },
-    saved({ browser: 'chrome', profile: personal, url: custom }));
-  let exported;
-  t.mock.method(URL, 'createObjectURL', (blob) => {
-    exported = blob;
-    return 'blob:example';
-  });
-  t.mock.method(window.HTMLAnchorElement.prototype, 'click', () => {});
-  await click('.page-header [aria-label="Settings"]');
-  await click('.settings-action button');
-  const contents = await exported.text();
-  assert.equal(JSON.parse(contents).providers.codex[0].id, account.id);
-  assert.doesNotMatch(contents, /browserLink|Личный|Profile 1|billing.example.org/);
-});
-
 for (const provider of ['codex', 'claude', 'grok']) {
   test(provider + ' reconnect binds the account and opens only the provider URL, normal sign-in stays independent', async (t) => {
     const starts = [];

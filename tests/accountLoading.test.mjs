@@ -57,7 +57,7 @@ test('the spinner waits for a slow final provider before confirming an empty lis
   assert.match(find('.empty-state').textContent, /No connected accounts yet/);
 });
 
-test('navigation stays available while counts, account actions and export wait for local reads', async (t) => {
+test('navigation and Appearance stay available while counts and account actions wait for local reads', async (t) => {
   const last = Promise.withResolvers();
   const { find, click, tick } = await mount(t, { list_cursor_accounts: () => last.promise });
   await tick(150);
@@ -68,16 +68,14 @@ test('navigation stays available while counts, account actions and export wait f
     assert.equal(status.textContent, 'Loading…');
   }
   await click('.page-header [aria-label="Settings"]');
-  assert.ok(find('.settings-action button').disabled);
-  assert.equal(find('.settings-action span').textContent, 'Loading…');
+  await click('[aria-label="Theme"] button:last-child');
   await act(() => last.resolve(empty));
-  assert.ok(!find('.settings-action button').disabled);
-  assert.match(find('.settings-action span').textContent, /0 connected/);
+  assert.equal(find('[aria-label="Theme"] button:last-child').getAttribute('aria-pressed'), 'true');
   await click('.page-header [aria-label="Dashboard"]');
   assert.ok(find('.empty-state'));
 });
 
-test('partial reads keep cards and allow export, retry only re-reads failed providers', async (t) => {
+test('partial reads keep cards and retry only re-reads failed providers', async (t) => {
   const retry = Promise.withResolvers();
   const responses = {
     list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 1 }),
@@ -87,10 +85,6 @@ test('partial reads keep cards and allow export, retry only re-reads failed prov
   assert.match(find(warning).textContent, /Codex.*1 account file.*Claude.*Index not readable/);
   assert.ok(find(card));
   assert.equal(tray.at(-1).accountStatus, 'partial');
-  await click('.page-header [aria-label="Settings"]');
-  assert.ok(find('.export-warning'));
-  assert.equal(find('.settings-action button').disabled, false);
-  await click('.page-header [aria-label="Dashboard"]');
   responses.list_codex_accounts = () => retry.promise;
   responses.list_claude_accounts = () => empty;
   const beforeRetry = commands.length;
@@ -177,27 +171,24 @@ test('an import that repairs a broken account clears the warning after a local c
   assert.equal(tray.at(-1).accountStatus, 'ready');
 });
 
-test('reading cached quotas on retry cannot trigger notifications, but refreshing still can', async (t) => {
-  const notifications = [];
-  const lowQuota = { accounts: [{ ...claude, quota: { fiveHourRemainingPercent: 5 } }], unreadableCount: 0 };
-  const responses = {
-    list_claude_accounts: () => lowQuota,
-    list_codex_accounts: () => { throw new Error('Read failed'); },
-    refresh_claude_account: () => lowQuota.accounts[0],
-  };
-  const { click, tick } = await mount(t, responses, (window) => {
+test('startup clears retired alert preferences and Settings keeps only Appearance', async (t) => {
+  const { click, find } = await mount(t, {
+    list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }),
+    list_claude_accounts: () => ({ accounts: [claude], unreadableCount: 0 }),
+  }, (window) => {
     window.localStorage.setItem('quota.notificationsEnabled', 'true');
-    window.Notification = class {
-      static permission = 'granted';
-      constructor(title) { notifications.push(title); }
-    };
+    window.localStorage.setItem('quota.notificationThreshold', '35');
+    window.localStorage.setItem('quota.themeMode', 'light');
   });
-  await tick(3100);
-  responses.list_codex_accounts = () => empty;
-  await click(warning + ' button');
-  assert.deepEqual(notifications, []);
-  await click('.page-header [aria-label="Refresh all accounts"]');
-  assert.deepEqual(notifications, ['Low Quota']);
+  assert.equal(window.localStorage.getItem('quota.notificationsEnabled'), null);
+  assert.equal(window.localStorage.getItem('quota.notificationThreshold'), null);
+  await click('.page-header [aria-label="Settings"]');
+  assert.deepEqual([...document.querySelectorAll('.page-stack h2')].map(h => h.textContent), ['Appearance']);
+  assert.equal(find('[aria-label="Theme"] [aria-pressed="true"]').textContent, 'Light');
+  assert.ok(find('[aria-label="Show usage as"]'));
+  assert.ok(find('[aria-label="Startup window size"]'));
+  assert.ok(find('.provider-order-list'));
+  assert.doesNotMatch(find('.page-stack').textContent, /Export JSON|Alert at/);
 });
 
 test('a Copilot refresh failure shows a warning on the cached card without offering a disk retry', async (t) => {

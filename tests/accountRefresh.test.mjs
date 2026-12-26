@@ -360,28 +360,6 @@ test('unpinning cancels deferred startup refresh and a manual cooldown ends with
   assert.equal(calls, 1);
 });
 
-test('refreshing a single account cannot raise a notification for its cached unpinned sibling', async (t) => {
-  const low = codex('low', { quota: { fiveHourRemainingPercent: 3 } });
-  const healthy = codex('active', { quota: { fiveHourRemainingPercent: 90 } });
-  const notifications = [];
-  const { click, tick } = await mount(t, {
-    list_claude_accounts: list(healthy, low),
-    refresh_claude_account: ({ accountId }) => accountId === low.id ? low : healthy,
-  }, (win) => {
-    prefs(win, { low: { unpinned: true }, active: enabled }, 'claude');
-    win.localStorage.setItem('quota.notificationsEnabled', 'true');
-    win.Notification = class {
-      static permission = 'granted';
-      constructor(title) { notifications.push(title); }
-    };
-  });
-  await tick(30_000);
-  await click('.usage-card__refresh');
-  assert.deepEqual(notifications, []);
-  await click(bulk);
-  assert.deepEqual(notifications, ['Low Quota']);
-});
-
 test('a quota request failing after Codex sign-in leaves authorization restored and keeps the configured schedule', async (t) => {
   let calls = 0;
   const { click, tick, find } = await mount(t, {

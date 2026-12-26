@@ -1,16 +1,8 @@
-import {
-  isPermissionGranted,
-  requestPermission,
-  sendNotification,
-} from '@tauri-apps/plugin-notification';
 import { openExternalUrl } from './data/externalOpen';
 import {
   ArrowDown,
   ArrowUp,
-  Bell,
   ChevronDown,
-  Database,
-  Download,
   Eye,
   EyeOff,
   ExternalLink,
@@ -18,7 +10,6 @@ import {
   Grid2X2,
   KeyRound,
   LoaderCircle,
-  LockKeyhole,
   Palette,
   Plus,
   RefreshCcw,
@@ -152,11 +143,6 @@ const THEME_MODE_KEY = 'quota.themeMode';
 const PROVIDER_ORDER_KEY = 'quota.providerOrder';
 const HIDDEN_PROVIDERS_KEY = 'quota.hiddenProviders';
 const COLLAPSED_PROVIDERS_KEY = 'quota.collapsedProviders';
-const NOTIFICATIONS_ENABLED_KEY = 'quota.notificationsEnabled';
-const NOTIFICATION_THRESHOLD_KEY = 'quota.notificationThreshold';
-const DEFAULT_NOTIFICATION_THRESHOLD = 20;
-const MIN_NOTIFICATION_THRESHOLD = 1;
-const MAX_NOTIFICATION_THRESHOLD = 99;
 const THEME_MODES: ThemeMode[] = ['system', 'dark', 'light'];
 const DEFAULT_PROVIDER_ORDER: ProviderKey[] = ['githubCopilot', 'codex', 'antigravity', 'claude', 'kiro', 'cursor', 'grok', 'opencodeGo'];
 const PROVIDERS: Array<{ key: ProviderKey; name: string; iconPath: string }> = [
@@ -247,174 +233,6 @@ function storeCollapsedProviders(value: Set<ProviderKey>) {
   }
 }
 
-function clampNotificationThreshold(value: number) {
-  if (!Number.isFinite(value)) return DEFAULT_NOTIFICATION_THRESHOLD;
-  return Math.min(MAX_NOTIFICATION_THRESHOLD, Math.max(MIN_NOTIFICATION_THRESHOLD, Math.round(value)));
-}
-
-function readStoredNotificationsEnabled(): boolean {
-  try {
-    return window.localStorage.getItem(NOTIFICATIONS_ENABLED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function storeNotificationsEnabled(value: boolean) {
-  try {
-    window.localStorage.setItem(NOTIFICATIONS_ENABLED_KEY, String(value));
-  } catch {
-    // best-effort
-  }
-}
-
-function readStoredNotificationThreshold(): number {
-  try {
-    const stored = Number(window.localStorage.getItem(NOTIFICATION_THRESHOLD_KEY));
-    return clampNotificationThreshold(stored || DEFAULT_NOTIFICATION_THRESHOLD);
-  } catch {
-    return DEFAULT_NOTIFICATION_THRESHOLD;
-  }
-}
-
-function storeNotificationThreshold(value: number) {
-  try {
-    window.localStorage.setItem(NOTIFICATION_THRESHOLD_KEY, String(clampNotificationThreshold(value)));
-  } catch {
-    // best-effort
-  }
-}
-
-interface QuotaMetric {
-  key: string;
-  accountLabel: string;
-  metricLabel: string;
-  remaining: number;
-}
-
-function collectQuotaMetrics(
-  copilotAccounts: GitHubCopilotAccountSummary[],
-  codexAccounts: CodexAccountSummary[],
-  antigravityAccounts: AntigravityAccountSummary[],
-  claudeAccounts: ClaudeAccountSummary[],
-  kiroAccounts: KiroAccountSummary[],
-  cursorAccounts: CursorAccountSummary[],
-  grokAccounts: GrokAccountSummary[],
-  openCodeGoAccounts: OpenCodeGoAccountSummary[],
-): QuotaMetric[] {
-  const metrics: QuotaMetric[] = [];
-
-  for (const a of copilotAccounts) {
-    const label = a.githubLogin;
-    if (a.usage.premiumRequestsUsedPercent != null) {
-      metrics.push({ key: `copilot:${a.id}:premium`, accountLabel: `GitHub Copilot (${label})`, metricLabel: 'Premium requests', remaining: 100 - a.usage.premiumRequestsUsedPercent });
-    }
-    if (a.usage.inlineSuggestionsUsedPercent != null) {
-      metrics.push({ key: `copilot:${a.id}:inline`, accountLabel: `GitHub Copilot (${label})`, metricLabel: 'Inline suggestions', remaining: 100 - a.usage.inlineSuggestionsUsedPercent });
-    }
-    if (a.usage.chatMessagesUsedPercent != null) {
-      metrics.push({ key: `copilot:${a.id}:chat`, accountLabel: `GitHub Copilot (${label})`, metricLabel: 'Chat messages', remaining: 100 - a.usage.chatMessagesUsedPercent });
-    }
-  }
-
-  for (const a of codexAccounts) {
-    for (const limit of getCodexWindows(a.quota)) {
-      if (limit.remaining == null) continue;
-      metrics.push({
-        key: `codex:${a.id}:${limit.slot}:${limit.windowMinutes ?? 'unknown'}`,
-        accountLabel: `Codex (${a.email})`,
-        metricLabel: limit.label,
-        remaining: limit.remaining,
-      });
-    }
-  }
-
-  for (const a of antigravityAccounts) {
-    const label = a.email;
-    if (a.quota.geminiFiveHour.remainingPercent != null) {
-      metrics.push({ key: `antigravity:${a.id}:geminiFiveHour`, accountLabel: `Antigravity (${label})`, metricLabel: 'Gemini 5 Hour', remaining: a.quota.geminiFiveHour.remainingPercent });
-    }
-    if (a.quota.geminiWeekly.remainingPercent != null) {
-      metrics.push({ key: `antigravity:${a.id}:geminiWeekly`, accountLabel: `Antigravity (${label})`, metricLabel: 'Gemini Weekly', remaining: a.quota.geminiWeekly.remainingPercent });
-    }
-    if (a.quota.thirdPartyFiveHour.remainingPercent != null) {
-      metrics.push({ key: `antigravity:${a.id}:thirdPartyFiveHour`, accountLabel: `Antigravity (${label})`, metricLabel: 'Third-Party 5 Hour', remaining: a.quota.thirdPartyFiveHour.remainingPercent });
-    }
-    if (a.quota.thirdPartyWeekly.remainingPercent != null) {
-      metrics.push({ key: `antigravity:${a.id}:thirdPartyWeekly`, accountLabel: `Antigravity (${label})`, metricLabel: 'Third-Party Weekly', remaining: a.quota.thirdPartyWeekly.remainingPercent });
-    }
-  }
-
-  for (const a of claudeAccounts) {
-    const label = a.email;
-    if (a.quota.fiveHourRemainingPercent != null) {
-      metrics.push({ key: `claude:${a.id}:fiveHour`, accountLabel: `Claude (${label})`, metricLabel: '5 Hour Limit', remaining: a.quota.fiveHourRemainingPercent });
-    }
-    if (a.quota.weeklyRemainingPercent != null) {
-      metrics.push({ key: `claude:${a.id}:weekly`, accountLabel: `Claude (${label})`, metricLabel: 'Weekly Limit', remaining: a.quota.weeklyRemainingPercent });
-    }
-    if (a.quota.weeklySonnetRemainingPercent != null) {
-      metrics.push({ key: `claude:${a.id}:weeklySonnet`, accountLabel: `Claude (${label})`, metricLabel: 'Weekly Sonnet', remaining: a.quota.weeklySonnetRemainingPercent });
-    }
-  }
-
-  for (const a of kiroAccounts) {
-    const label = a.email;
-    if (a.creditsTotal != null && a.creditsUsed != null && a.creditsTotal > 0) {
-      metrics.push({ key: `kiro:${a.id}:credits`, accountLabel: `Kiro (${label})`, metricLabel: 'Credits', remaining: ((a.creditsTotal - a.creditsUsed) / a.creditsTotal) * 100 });
-    }
-    if (a.bonusTotal != null && a.bonusUsed != null && a.bonusTotal > 0) {
-      metrics.push({ key: `kiro:${a.id}:bonus`, accountLabel: `Kiro (${label})`, metricLabel: 'Bonus Credits', remaining: ((a.bonusTotal - a.bonusUsed) / a.bonusTotal) * 100 });
-    }
-  }
-
-  for (const a of cursorAccounts) {
-    if (a.totalPercent != null) {
-      metrics.push({ key: `cursor:${a.id}:total`, accountLabel: `Cursor (${a.email})`, metricLabel: 'Usage', remaining: 100 - a.totalPercent });
-    }
-  }
-
-  for (const a of grokAccounts) {
-    const label = a.email;
-    if (a.quota.creditRemainingPercent != null) {
-      metrics.push({ key: `grok:${a.id}:credits`, accountLabel: `Grok (${label})`, metricLabel: `${a.quota.periodLabel ?? 'Weekly'} Credits`, remaining: a.quota.creditRemainingPercent });
-    }
-    if (a.quota.onDemandCap != null && a.quota.onDemandUsed != null && a.quota.onDemandCap > 0) {
-      metrics.push({ key: `grok:${a.id}:onDemand`, accountLabel: `Grok (${label})`, metricLabel: 'On-Demand', remaining: ((a.quota.onDemandCap - a.quota.onDemandUsed) / a.quota.onDemandCap) * 100 });
-    }
-  }
-
-  for (const a of openCodeGoAccounts) {
-    const windows: Array<[string, string, OpenCodeGoWindow]> = [
-      ['fiveHour', '5 Hour Limit', a.usage.fiveHour],
-      ['weekly', 'Weekly Limit', a.usage.weekly],
-      ['monthly', 'Monthly Limit', a.usage.monthly],
-    ];
-    for (const [key, metricLabel, window] of windows) {
-      if (window.remainingPercent != null) {
-        metrics.push({ key: `opencodeGo:${a.id}:${key}`, accountLabel: `OpenCode Go (${a.label})`, metricLabel, remaining: window.remainingPercent });
-      }
-    }
-  }
-
-  return metrics;
-}
-
-async function notifyLowQuota(title: string, body: string) {
-  try {
-    let granted = await isPermissionGranted();
-    if (!granted) {
-      const perm = await requestPermission();
-      granted = perm === 'granted';
-    }
-    if (granted) {
-      sendNotification({ title, body });
-    }
-  } catch {
-    // Notification errors are non-fatal
-  }
-}
-
 function getDuplicateEmailIds(accounts: { id: string; email: string }[]) {
   const firstByEmail = new Map<string, string>();
   const duplicates = new Set<string>();
@@ -479,10 +297,6 @@ export function App() {
   const [trayRefreshing, setTrayRefreshing] = useState(false);
   const trayRefreshRunningRef = useRef(false);
   const trayRefreshRef = useRef<() => Promise<void>>(async () => {});
-  const [notificationsEnabled, setNotificationsEnabled] = useState(() => readStoredNotificationsEnabled());
-  const [notificationThreshold, setNotificationThreshold] = useState(() => readStoredNotificationThreshold());
-  const notifiedMetricsRef = useRef<Set<string>>(new Set());
-  const notificationCheckActiveRef = useRef(false);
 
   const providers = { githubCopilot: copilot, codex, antigravity, claude, kiro, cursor, grok, opencodeGo: openCodeGo };
   const providerList = Object.values(providers);
@@ -492,7 +306,6 @@ export function App() {
   const failures = PROVIDERS.filter(({ key }) => providers[key].loadError !== null)
     .map(({ key, name }) => ({ name, provider: providers[key] }));
   const accountStatus: AccountStatus = loading ? 'loading' : failures.length ? 'partial' : 'ready';
-  const connectedCount = providerList.reduce((total, provider) => total + provider.accounts.length, 0);
   const trayUsageRows = useMemo(() => buildTrayUsageRows({
     githubCopilot: copilot.accounts,
     codex: codex.accounts,
@@ -524,6 +337,8 @@ export function App() {
       window.localStorage.removeItem('quota.dashboardViewMode');
       window.localStorage.removeItem('quota.accountPagesViewMode');
       window.localStorage.removeItem('quota.sidebarCollapsed');
+      window.localStorage.removeItem('quota.notificationsEnabled');
+      window.localStorage.removeItem('quota.notificationThreshold');
     } catch {
       // Storage may be unavailable during startup.
     }
@@ -536,21 +351,6 @@ export function App() {
   useEffect(() => {
     storeHiddenProviders(hiddenProviders);
   }, [hiddenProviders]);
-
-  useEffect(() => {
-    storeNotificationsEnabled(notificationsEnabled);
-  }, [notificationsEnabled]);
-
-  useEffect(() => {
-    storeNotificationThreshold(notificationThreshold);
-  }, [notificationThreshold]);
-
-  useEffect(() => {
-    // The initial snapshot is cached data, even if a slow disk took several seconds.
-    if (loading) return;
-    const timer = setTimeout(() => { notificationCheckActiveRef.current = true; }, 3000);
-    return () => clearTimeout(timer);
-  }, [loading]);
 
   useEffect(() => {
     storeThemeMode(themeMode);
@@ -1089,60 +889,6 @@ export function App() {
     });
   }, [trayUsageRows, trayRefreshing, accountStatus, loading]);
 
-  useEffect(() => {
-    if (!notificationsEnabled || !notificationCheckActiveRef.current) return;
-
-    // Reading cached accounts on startup or Retry must never trigger a quota alert.
-    const metrics = collectQuotaMetrics(
-      copilot.notificationAccounts ?? [],
-      codex.notificationAccounts ?? [],
-      antigravity.notificationAccounts ?? [],
-      claude.notificationAccounts ?? [],
-      kiro.notificationAccounts ?? [],
-      cursor.notificationAccounts ?? [],
-      grok.notificationAccounts ?? [],
-      openCodeGo.notificationAccounts ?? [],
-    );
-
-    for (const metric of metrics) {
-      const isLow = metric.remaining <= notificationThreshold;
-      const wasNotified = notifiedMetricsRef.current.has(metric.key);
-
-      if (isLow && !wasNotified) {
-        notifiedMetricsRef.current.add(metric.key);
-        const isExhausted = metric.remaining <= 0;
-        void notifyLowQuota(
-          isExhausted ? 'Quota Exhausted' : 'Low Quota',
-          `${metric.accountLabel} — ${metric.metricLabel}: ${isExhausted ? 'exhausted' : `${Math.round(metric.remaining)}% remaining`}`,
-        );
-      } else if (!isLow && wasNotified) {
-        notifiedMetricsRef.current.delete(metric.key);
-      }
-    }
-  }, [
-    copilot.notificationAccounts,
-    codex.notificationAccounts,
-    antigravity.notificationAccounts,
-    claude.notificationAccounts,
-    kiro.notificationAccounts,
-    cursor.notificationAccounts,
-    grok.notificationAccounts,
-    openCodeGo.notificationAccounts,
-    notificationsEnabled,
-    notificationThreshold,
-  ]);
-
-  async function handleNotificationsEnabledChange(enabled: boolean) {
-    setNotificationsEnabled(enabled);
-    if (enabled) {
-      try {
-        if (!(await isPermissionGranted())) await requestPermission();
-      } catch {
-        // non-fatal
-      }
-    }
-  }
-
   function moveProvider(provider: ProviderKey, direction: -1 | 1) {
     const index = connectedProviderOrder.indexOf(provider);
     const neighbor = connectedProviderOrder[index + direction];
@@ -1163,47 +909,6 @@ export function App() {
       else next.add(provider);
       return next;
     });
-  }
-
-  function exportSafeAccountSummaries() {
-    const exportedAt = new Date().toISOString();
-    const payload = {
-      app: 'Quota',
-      exportedAt,
-      exportType: 'safe-account-summaries',
-      includesSecrets: false,
-      accountTotals: {
-        total: connectedCount,
-        githubCopilot: copilot.accounts.length,
-        codex: codex.accounts.length,
-        antigravity: antigravity.accounts.length,
-        claude: claude.accounts.length,
-        kiro: kiro.accounts.length,
-        cursor: cursor.accounts.length,
-        grok: grok.accounts.length,
-        opencodeGo: openCodeGo.accounts.length,
-      },
-      providers: {
-        githubCopilot: copilot.accounts,
-        codex: codex.accounts,
-        antigravity: antigravity.accounts,
-        claude: claude.accounts,
-        kiro: kiro.accounts,
-        cursor: cursor.accounts,
-        grok: grok.accounts,
-        opencodeGo: openCodeGo.accounts,
-      },
-    };
-    const json = JSON.stringify(payload, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `quota-safe-account-summaries-${exportedAt.slice(0, 10)}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
   }
 
   // Both screens use the same card, settings and per-account request guards.
@@ -1273,8 +978,7 @@ export function App() {
         ) : view === 'settings' ? (
           <SettingsView
             onDashboard={openDashboard}
-            accountStatus={accountStatus}
-            connectedCount={connectedCount}
+            loading={loading}
             themeMode={themeMode}
             usageDisplayMode={usageDisplayMode}
             providerOrder={connectedProviderOrder}
@@ -1283,11 +987,6 @@ export function App() {
             onUsageDisplayModeChange={setUsageDisplayMode}
             onMoveProvider={moveProvider}
             onToggleHiddenProvider={toggleHiddenProvider}
-            onExportSafeAccountSummaries={exportSafeAccountSummaries}
-            notificationsEnabled={notificationsEnabled}
-            notificationThreshold={notificationThreshold}
-            onNotificationsEnabledChange={handleNotificationsEnabledChange}
-            onNotificationThresholdChange={(value) => setNotificationThreshold(clampNotificationThreshold(value))}
           />
         ) : view !== 'integrations' ? (
           <ProviderAccountsView
@@ -1383,8 +1082,7 @@ export function App() {
 
 interface SettingsViewProps {
   onDashboard: () => void;
-  accountStatus: AccountStatus;
-  connectedCount: number;
+  loading: boolean;
   themeMode: ThemeMode;
   usageDisplayMode: UsageDisplayMode;
   providerOrder: ProviderKey[];
@@ -1393,17 +1091,11 @@ interface SettingsViewProps {
   onUsageDisplayModeChange: (mode: UsageDisplayMode) => void;
   onMoveProvider: (provider: ProviderKey, direction: -1 | 1) => void;
   onToggleHiddenProvider: (provider: ProviderKey) => void;
-  onExportSafeAccountSummaries: () => void;
-  notificationsEnabled: boolean;
-  notificationThreshold: number;
-  onNotificationsEnabledChange: (enabled: boolean) => void;
-  onNotificationThresholdChange: (threshold: number) => void;
 }
 
 function SettingsView({
   onDashboard,
-  accountStatus,
-  connectedCount,
+  loading,
   themeMode,
   usageDisplayMode,
   providerOrder,
@@ -1412,173 +1104,60 @@ function SettingsView({
   onUsageDisplayModeChange,
   onMoveProvider,
   onToggleHiddenProvider,
-  onExportSafeAccountSummaries,
-  notificationsEnabled,
-  notificationThreshold,
-  onNotificationsEnabledChange,
-  onNotificationThresholdChange,
 }: SettingsViewProps) {
-  const showDashboardOrder = accountStatus !== 'loading' && providerOrder.length > 1;
+  const showDashboardOrder = !loading && providerOrder.length > 1;
 
   return (
     <PageLayout title="Settings" onDashboard={onDashboard}>
-      <section className="settings-grid" aria-label="Settings sections">
-        <article className="settings-section">
-          <div className="settings-section__header">
-            <div className="settings-section__icon">
-              <Palette size={18} />
-            </div>
-            <div>
-              <h2>Appearance</h2>
-              <p>
-                {showDashboardOrder
-                  ? 'Customize the theme, usage display, startup window size, and dashboard order.'
-                  : 'Customize the theme, usage display, and startup window size.'}
-              </p>
-            </div>
+      <section className="settings-section" aria-labelledby="appearance-title">
+        <div className="settings-section__header">
+          <div className="settings-section__icon">
+            <Palette size={18} />
           </div>
-
-          <div className="settings-list">
-            <SettingsControlRow label="Theme">
-              <ThemeModeControl
-                value={themeMode}
-                onChange={onThemeModeChange}
-              />
-            </SettingsControlRow>
-            <SettingsControlRow label="Show usage as">
-              <UsageDisplayControl
-                value={usageDisplayMode}
-                onChange={onUsageDisplayModeChange}
-              />
-            </SettingsControlRow>
-            <SettingsControlRow label="Startup window size">
-              <StartupWindowSizeControl />
-            </SettingsControlRow>
-            {showDashboardOrder && (
-              <>
-                <SettingsControlRow label="Dashboard order">
-                  <ProviderOrderControl
-                    providerOrder={providerOrder}
-                    hiddenProviders={hiddenProviders}
-                    onMoveProvider={onMoveProvider}
-                    onToggleHiddenProvider={onToggleHiddenProvider}
-                  />
-                </SettingsControlRow>
-                <div className="settings-hint">
-                  Accounts are pinned by default. Use View all accounts to unpin an account and pause auto refresh.
-                </div>
-              </>
-            )}
+          <div>
+            <h2 id="appearance-title">Appearance</h2>
+            <p>
+              {showDashboardOrder
+                ? 'Customize the theme, usage display, startup window size, and dashboard order.'
+                : 'Customize the theme, usage display, and startup window size.'}
+            </p>
           </div>
-        </article>
+        </div>
 
-        <article className="settings-section">
-          <div className="settings-section__header">
-            <div className="settings-section__icon">
-              <Bell size={18} />
-            </div>
-            <div>
-              <h2>Notifications</h2>
-              <p>Get desktop alerts when a quota drops below the threshold.</p>
-            </div>
-          </div>
-
-          <div className="settings-list">
-            <SettingsControlRow label="Notifications">
-              <label className="toggle-control">
-                <input
-                  type="checkbox"
-                  checked={notificationsEnabled}
-                  onChange={(event) => onNotificationsEnabledChange(event.currentTarget.checked)}
+        <div className="settings-list">
+          <SettingsControlRow label="Theme">
+            <ThemeModeControl
+              value={themeMode}
+              onChange={onThemeModeChange}
+            />
+          </SettingsControlRow>
+          <SettingsControlRow label="Show usage as">
+            <UsageDisplayControl
+              value={usageDisplayMode}
+              onChange={onUsageDisplayModeChange}
+            />
+          </SettingsControlRow>
+          <SettingsControlRow label="Startup window size">
+            <StartupWindowSizeControl />
+          </SettingsControlRow>
+          {showDashboardOrder && (
+            <>
+              <SettingsControlRow label="Dashboard order">
+                <ProviderOrderControl
+                  providerOrder={providerOrder}
+                  hiddenProviders={hiddenProviders}
+                  onMoveProvider={onMoveProvider}
+                  onToggleHiddenProvider={onToggleHiddenProvider}
                 />
-                <span>{notificationsEnabled ? 'On' : 'Off'}</span>
-              </label>
-            </SettingsControlRow>
-            <SettingsControlRow label="Alert at">
-              <label className="number-control">
-                <input
-                  type="number"
-                  min={MIN_NOTIFICATION_THRESHOLD}
-                  max={MAX_NOTIFICATION_THRESHOLD}
-                  step={5}
-                  value={notificationThreshold}
-                  disabled={!notificationsEnabled}
-                  onChange={(event) => onNotificationThresholdChange(Number(event.currentTarget.value))}
-                />
-                <span>% remaining</span>
-              </label>
-            </SettingsControlRow>
-            <div className="settings-hint">
-              Fires once per quota drop. Clears when the quota recovers above the threshold.
-            </div>
-          </div>
-        </article>
-
-        <article className="settings-section">
-          <div className="settings-section__header">
-            <div className="settings-section__icon">
-              <Database size={18} />
-            </div>
-            <div>
-              <h2>Data</h2>
-              <p>Export the safe summaries already visible in Quota. Raw tokens stay out of the file.</p>
-            </div>
-          </div>
-
-          <div className="settings-action">
-            <div>
-              <strong>Safe account summaries</strong>
-              {accountStatus === 'loading' ? <span>Loading…</span> : (
-                <span>{connectedCount} {accountStatus === 'partial' ? 'loaded' : 'connected'} account{connectedCount === 1 ? '' : 's'} included.</span>
-              )}
-              {accountStatus === 'partial' && (
-                <span className="export-warning">Some accounts could not be loaded. The export will be incomplete.</span>
-              )}
-            </div>
-            <button
-              type="button"
-              className="button-primary"
-              disabled={accountStatus === 'loading'}
-              onClick={onExportSafeAccountSummaries}
-            >
-              <Download size={15} />
-              Export JSON
-            </button>
-          </div>
-        </article>
-
-        <article className="settings-section">
-          <div className="settings-section__header">
-            <div className="settings-section__icon">
-              <LockKeyhole size={18} />
-            </div>
-            <div>
-              <h2>Privacy</h2>
-              <p>Quota keeps secret-sensitive account data in Rust-owned local storage.</p>
-            </div>
-          </div>
-
-          <div className="settings-list">
-            <SettingsRow label="Export contents" value="Safe frontend summaries only." />
-            <SettingsRow label="Tokens and API keys" value="Never included in the JSON export." />
-          </div>
-        </article>
+              </SettingsControlRow>
+              <div className="settings-hint">
+                Accounts are pinned by default. Use View all accounts to unpin an account and pause auto refresh.
+              </div>
+            </>
+          )}
+        </div>
       </section>
     </PageLayout>
-  );
-}
-
-interface SettingsRowProps {
-  label: string;
-  value: string;
-}
-
-function SettingsRow({ label, value }: SettingsRowProps) {
-  return (
-    <div className="settings-row">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
   );
 }
 
@@ -1589,7 +1168,7 @@ interface SettingsControlRowProps {
 
 function SettingsControlRow({ label, children }: SettingsControlRowProps) {
   return (
-    <div className="settings-row settings-row--control">
+    <div className="settings-row">
       <span>{label}</span>
       {children}
     </div>

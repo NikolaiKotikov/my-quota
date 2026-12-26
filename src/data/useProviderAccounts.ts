@@ -9,7 +9,6 @@ import { defaultAccountUrl, type AccountBrowserSettings } from './browserLink';
 
 interface ProviderSnapshot<T> {
   accounts: T[];
-  notificationAccounts?: T[];
   loadError: string | null;
   source: 'pending' | 'local' | 'refresh' | 'edit';
 }
@@ -24,7 +23,7 @@ export function useProviderAccounts<T extends QuotaAccount>(
   refresh: (id: string) => Promise<T>,
   remove: (id: string) => Promise<void>,
 ) {
-  const [{ accounts, loadError, source, notificationAccounts }, setSnapshot] = useState<ProviderSnapshot<T>>({
+  const [{ accounts, loadError, source }, setSnapshot] = useState<ProviderSnapshot<T>>({
     accounts: [], loadError: null, source: 'pending',
   });
   const [settings, setSettings] = useState(() => readAccountSettings(provider));
@@ -54,16 +53,11 @@ export function useProviderAccounts<T extends QuotaAccount>(
   }, []);
 
   function setAccounts(update: SetStateAction<T[]>) {
-    setSnapshot((previous) => {
-      const accounts = typeof update === 'function' ? update(previous.accounts) : update;
-      return {
-        accounts,
-        notificationAccounts: accounts.filter((item) => !item.quotaQueryLastError &&
-          (!previous.accounts.includes(item) || previous.notificationAccounts?.includes(item))),
-        loadError: previous.loadError,
-        source: 'edit',
-      };
-    });
+    setSnapshot((previous) => ({
+      ...previous,
+      accounts: typeof update === 'function' ? update(previous.accounts) : update,
+      source: 'edit',
+    }));
   }
 
   // Local reads and account edits must not replace a refresh in progress.
@@ -114,17 +108,11 @@ export function useProviderAccounts<T extends QuotaAccount>(
     setRefreshing(new Set(inFlight.current));
     try {
       const result = await refresh(id);
-      setSnapshot((previous) => {
-        // A single refresh must not activate low-quota alerts for cached siblings.
-        const fresh = previous.notificationAccounts?.filter((item) => item.id !== id) ?? [];
-        if (!result.quotaQueryLastError && !result.requiresReauthentication) fresh.push(result);
-        return {
-          ...previous,
-          accounts: previous.accounts.map((item) => item.id === id ? result : item),
-          notificationAccounts: fresh,
-          source: 'refresh',
-        };
-      });
+      setSnapshot((previous) => ({
+        ...previous,
+        accounts: previous.accounts.map((item) => item.id === id ? result : item),
+        source: 'refresh',
+      }));
     } catch (cause) {
       const message = messageOf(cause) || 'Refresh failed. Showing saved usage.';
       const failedAt = Date.now();
@@ -132,7 +120,6 @@ export function useProviderAccounts<T extends QuotaAccount>(
         ...previous,
         accounts: previous.accounts.map((item) => item.id === id
           ? { ...item, quotaQueryLastError: message, quotaQueryLastErrorAt: failedAt } : item),
-        notificationAccounts: previous.notificationAccounts?.filter((item) => item.id !== id),
       }));
     } finally {
       lastAttempt.current.set(id, Date.now());
@@ -214,7 +201,6 @@ export function useProviderAccounts<T extends QuotaAccount>(
   return {
     accounts, setAccounts, busy, setBusy, error, setError,
     loading: source === 'pending',
-    notificationAccounts,
     loadError, retrying,
     retry: async () => { await read('retry'); },
     refreshDisabled: working || !accounts.some((a) => canRefresh(a) && !refreshing.has(a.id)),
