@@ -18,8 +18,8 @@ function messageOf(cause: unknown) {
   return (cause instanceof Error ? cause.message : String(cause)).trim();
 }
 
-export function useProviderAccounts<T extends QuotaAccount>(
-  provider: ProviderKey,
+export function useProviderAccounts<T extends QuotaAccount, K extends ProviderKey = ProviderKey>(
+  provider: K,
   list: () => Promise<AccountList<T>>,
   refresh: (id: string) => Promise<T>,
   remove: (id: string) => Promise<void>,

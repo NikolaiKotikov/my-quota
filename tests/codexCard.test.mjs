@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { loadApp } from './loadApp.mjs';
+import { loadComponent } from './loadComponent.mjs';
 
-const { CodexUsageCard } = await loadApp();
+const { CodexUsageCard } = await loadComponent('/src/components/CodexUsageCard.tsx');
 
 function card(plan, quota, extra = {}) {
   const account = { email: 'dev@example.com', authMode: 'oauth', plan, quota, ...extra };

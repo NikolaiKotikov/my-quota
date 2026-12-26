@@ -1,5 +1,6 @@
 import { AlertTriangle, LoaderCircle, RefreshCcw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { PROVIDER_KEYS, type ProviderKey } from '../data/providers';
 
 const SPINNER_DELAY_MS = 150;
 const SPINNER_MINIMUM_MS = 750;
@@ -38,6 +39,12 @@ export interface ProviderLoadState {
 export interface AccountLoadFailure {
   name: string;
   provider: ProviderLoadState;
+}
+
+export function ProviderErrors({ providers }: { providers: Record<ProviderKey, { error: string | null }> }) {
+  return PROVIDER_KEYS.map((key) => providers[key].error && (
+    <p key={key} data-error={key} role="alert" className="account-panel__error">{providers[key].error}</p>
+  ));
 }
 
 export function AccountLoadWarning({ failures }: { failures: AccountLoadFailure[] }) {

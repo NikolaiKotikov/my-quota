@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { Window } from 'happy-dom';
 import { act, createElement, StrictMode } from 'react';
-import { loadApp } from './loadApp.mjs';
+import { loadComponent } from './loadComponent.mjs';
 
-const { App } = await loadApp();
+const { App } = await loadComponent('/src/App.tsx');
 
 export const empty = { accounts: [], unreadableCount: 0 };
 export const startupWindow = {
