@@ -5,7 +5,14 @@ import { PageLayout } from '../components/PageLayout';
 import { StartupWindowSizeControl } from '../components/StartupWindowSizeControl';
 import { UsageDisplayControl } from '../components/UsageDisplayControl';
 import { PROVIDERS } from '../data/providers';
-import { THEME_MODES, type Appearance, type ThemeMode } from '../data/useAppearance';
+import {
+  DEFAULT_BACKGROUND_OPACITY,
+  MIN_BACKGROUND_OPACITY,
+  storeBackgroundOpacity,
+  THEME_MODES,
+  type Appearance,
+  type ThemeMode,
+} from '../data/useAppearance';
 import type { DashboardPreferences } from '../data/useDashboardPreferences';
 
 interface SettingsViewProps {
@@ -29,8 +36,8 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
             <h2 id="appearance-title">Appearance</h2>
             <p>
               {showDashboardOrder
-                ? 'Customize the theme, usage display, startup window size, and dashboard order.'
-                : 'Customize the theme, usage display, and startup window size.'}
+                ? 'Customize the theme, background opacity, usage display, startup window size, and dashboard order.'
+                : 'Customize the theme, background opacity, usage display, and startup window size.'}
             </p>
           </div>
         </div>
@@ -38,6 +45,40 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
         <div className="settings-list">
           <SettingsControlRow label="Theme">
             <ThemeModeControl value={appearance.themeMode} onChange={appearance.setThemeMode} />
+          </SettingsControlRow>
+          <SettingsControlRow label="Background opacity" htmlFor="background-opacity">
+            <div className="background-opacity">
+              <input
+                ref={saveOpacityOnChange}
+                id="background-opacity"
+                type="range"
+                min={MIN_BACKGROUND_OPACITY}
+                max={DEFAULT_BACKGROUND_OPACITY}
+                step={1}
+                value={appearance.backgroundOpacity}
+                disabled={!appearance.opacitySupported}
+                aria-describedby={appearance.opacitySupported ? undefined : 'background-opacity-hint'}
+                aria-valuetext={`${appearance.backgroundOpacity}%`}
+                onChange={(event) => appearance.setBackgroundOpacity(event.currentTarget.valueAsNumber)}
+              />
+              <output htmlFor="background-opacity">{appearance.backgroundOpacity}%</output>
+              <button
+                type="button"
+                aria-label="Reset background opacity to 100%"
+                disabled={!appearance.opacitySupported}
+                onClick={() => {
+                  appearance.setBackgroundOpacity(DEFAULT_BACKGROUND_OPACITY);
+                  storeBackgroundOpacity(DEFAULT_BACKGROUND_OPACITY);
+                }}
+              >
+                Reset
+              </button>
+              {appearance.opacitySupported === false && (
+                <div id="background-opacity-hint">
+                  On X11, background transparency requires a compositor and an RGBA visual.
+                </div>
+              )}
+            </div>
           </SettingsControlRow>
           <SettingsControlRow label="Show usage as">
             <UsageDisplayControl value={appearance.usageDisplayMode} onChange={appearance.setUsageDisplayMode} />
@@ -61,15 +102,24 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
   );
 }
 
+// React's onChange previews each input. Only native change commits the edit.
+function saveOpacityOnChange(input: HTMLInputElement | null) {
+  if (!input) return;
+  const commit = () => storeBackgroundOpacity(input.valueAsNumber);
+  input.addEventListener('change', commit);
+  return () => input.removeEventListener('change', commit);
+}
+
 interface SettingsControlRowProps {
   label: string;
+  htmlFor?: string;
   children: ReactNode;
 }
 
-function SettingsControlRow({ label, children }: SettingsControlRowProps) {
+function SettingsControlRow({ label, htmlFor, children }: SettingsControlRowProps) {
   return (
     <div className="settings-row">
-      <span>{label}</span>
+      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
       {children}
     </div>
   );

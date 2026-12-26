@@ -31,6 +31,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             refresh_alarm::set_refresh_alarm,
+            startup_window::supports_background_opacity,
             startup_window::get_startup_window_size,
             startup_window::set_startup_window_size,
             tray::update_tray_menu,

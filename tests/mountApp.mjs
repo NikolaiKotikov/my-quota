@@ -29,6 +29,7 @@ export async function mount(t, responses, setup) {
   const tray = [];
   const listed = new Map();
   mockIPC(async (command, args) => {
+    if (command === 'supports_background_opacity') return responses[command]?.() ?? true;
     if (command === 'update_tray_menu') {
       tray.push(args.snapshot);
       return;
@@ -66,11 +67,16 @@ export async function mount(t, responses, setup) {
     delete globalThis.document;
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   });
-  await act(() => root.render(createElement(StrictMode, null, createElement(App))));
+  const render = () => act(() => root.render(createElement(StrictMode, null, createElement(App))));
+  await render();
   assert.deepEqual(commands.slice(0, 2).sort(), ['list_codex_accounts', 'list_cursor_accounts']);
   assert.ok(commands.slice(2).every((command) => /^refresh_(codex|cursor)_account$/.test(command)));
   return {
     commands, tray,
+    remount: async () => {
+      await act(() => root.render(null));
+      await render();
+    },
     tick: (ms) => act(() => t.mock.timers.tick(ms)),
     click: (selector) => act(() => document.querySelector(selector).click()),
     find: (selector) => document.querySelector(selector),

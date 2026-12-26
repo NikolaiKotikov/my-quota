@@ -1,9 +1,36 @@
-import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { emit, listen } from '@tauri-apps/api/event';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { readStoredUsageDisplayMode, storeUsageDisplayMode } from './usageDisplay';
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 export const THEME_MODES: ThemeMode[] = ['system', 'dark', 'light'];
+export const MIN_BACKGROUND_OPACITY = 70;
+export const DEFAULT_BACKGROUND_OPACITY = 100;
 const THEME_MODE_KEY = 'quota.themeMode';
+const BACKGROUND_OPACITY_KEY = 'quota.backgroundOpacity';
+
+function readStoredBackgroundOpacity() {
+  try {
+    const stored = window.localStorage.getItem(BACKGROUND_OPACITY_KEY);
+    const value = Number(stored);
+    if (String(value) === stored && Number.isInteger(value) &&
+        value >= MIN_BACKGROUND_OPACITY && value <= DEFAULT_BACKGROUND_OPACITY) {
+      return value;
+    }
+  } catch {
+    // Storage may be unavailable during startup.
+  }
+  return DEFAULT_BACKGROUND_OPACITY;
+}
+
+export function storeBackgroundOpacity(value: number) {
+  try {
+    window.localStorage.setItem(BACKGROUND_OPACITY_KEY, String(value));
+  } catch {
+    // Keep the preview for this session even if saving fails.
+  }
+}
 
 function readStoredThemeMode(): ThemeMode {
   try {
@@ -44,11 +71,30 @@ function clearRetiredPreferences() {
 
 export function useAppearance() {
   const [themeMode, setThemeMode] = useState(readStoredThemeMode);
+  const [preferredOpacity, setBackgroundOpacity] = useState(readStoredBackgroundOpacity);
+  const [opacitySupported, setOpacitySupported] = useState<boolean>();
+  const appearanceReady = opacitySupported !== undefined;
+  const backgroundOpacity = opacitySupported ? preferredOpacity : DEFAULT_BACKGROUND_OPACITY;
   const [usageDisplayMode, setUsageDisplayMode] = useState(readStoredUsageDisplayMode);
 
   useEffect(clearRetiredPreferences, []);
 
   useEffect(() => {
+    let active = true;
+    const stop = listen<boolean>('background-opacity-support-changed', ({ payload }) => {
+      if (active) setOpacitySupported(payload);
+    }).catch(() => undefined);
+    // Only a known unsupported X11 backend should disable the control.
+    void invoke<boolean>('supports_background_opacity').catch(() => true).then((supported) => {
+      if (active) setOpacitySupported((current) => current ?? supported);
+    });
+    return () => {
+      active = false;
+      void stop.then((unlisten) => unlisten?.());
+    };
+  }, []);
+
+  useLayoutEffect(() => {
     storeThemeMode(themeMode);
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -63,6 +109,21 @@ export function useAppearance() {
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
   }, [themeMode]);
+
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--background-opacity', String(backgroundOpacity / 100));
+  }, [backgroundOpacity]);
+
+  useEffect(() => {
+    if (!appearanceReady) return;
+    const background = window.getComputedStyle(document.documentElement).backgroundColor;
+    void emit('appearance-ready', background).catch((error) => console.error('Could not show Quota:', error));
+    // WebKitGTK starts animation frames only once the hidden window is shown.
+    const frame = window.requestAnimationFrame(() => {
+      void emit('first-frame').catch((error) => console.error('Could not clear the startup background:', error));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [appearanceReady]);
 
   useEffect(() => {
     // WebKitGTK can emit a motion change without reapplying the CSS media query.
@@ -80,7 +141,11 @@ export function useAppearance() {
     storeUsageDisplayMode(usageDisplayMode);
   }, [usageDisplayMode]);
 
-  return { themeMode, setThemeMode, usageDisplayMode, setUsageDisplayMode };
+  return {
+    themeMode, setThemeMode,
+    backgroundOpacity, setBackgroundOpacity, opacitySupported,
+    usageDisplayMode, setUsageDisplayMode,
+  };
 }
 
 export type Appearance = ReturnType<typeof useAppearance>;

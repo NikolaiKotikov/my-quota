@@ -1,7 +1,9 @@
-use gtk::prelude::{DisplayExtManual, GtkWindowExt, WidgetExt};
+use gtk::prelude::{DisplayExtManual, GtkWindowExt, ObjectExt, WidgetExt};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path, sync::Mutex};
-use tauri::{App, Emitter, LogicalSize, Manager, PhysicalSize, State, Window, WindowEvent};
+use tauri::{
+    App, Emitter, Listener, LogicalSize, Manager, PhysicalSize, State, Window, WindowEvent,
+};
 
 type Size = LogicalSize<u32>;
 const FILE_NAME: &str = "startup-window-size.json";
@@ -209,10 +211,56 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
             // Keep the requested size until the first native configure event.
             gtk.set_default_size(initial.width as i32, initial.height as i32);
             gtk.set_resizable(false);
+        } else if let Some(screen) = WidgetExt::screen(&gtk) {
+            let target = window.clone();
+            screen.connect_composited_changed(move |screen| {
+                let _ = target.emit("background-opacity-support-changed", can_composite(screen));
+            });
         }
     }
     let _ = window.set_size(initial);
-    window.show()
+    // Keep the sized window hidden until the WebView has applied its theme and alpha.
+    app.once("appearance-ready", move |event| {
+        if let Ok(color) = serde_json::from_str::<String>(event.payload()) {
+            paint_startup_background(main, color);
+        }
+        let _ = window.show();
+    });
+    Ok(())
+}
+
+// GTK can draw the empty WebView several times before WebKit produces its
+// first frame. Fill just those draws with the resolved CSS background, then
+// disconnect so the page's translucent background is never blended twice.
+fn paint_startup_background(main: tauri::WebviewWindow, color: String) {
+    let app = main.app_handle().clone();
+    let target = main.clone();
+    let _ = main.with_webview(move |webview| {
+        let Ok(color) = gtk::gdk::RGBA::parse(&color) else {
+            return;
+        };
+        let handler = webview.inner().connect_draw(move |_, context| {
+            context.set_source_rgba(color.red(), color.green(), color.blue(), color.alpha());
+            context.set_operator(gtk::cairo::Operator::Source);
+            let _ = context.paint();
+            gtk::glib::Propagation::Proceed
+        });
+        app.once("first-frame", move |_| {
+            let _ = target.with_webview(move |webview| webview.inner().disconnect(handler));
+        });
+    });
+}
+
+fn can_composite(screen: &gtk::gdk::Screen) -> bool {
+    // GTK may be using XWayland even in a Wayland session.
+    !screen.display().backend().is_x11()
+        || (screen.is_composited() && screen.rgba_visual().is_some())
+}
+
+#[tauri::command]
+pub fn supports_background_opacity(window: Window) -> tauri::Result<bool> {
+    let screen = WidgetExt::screen(&window.gtk_window()?);
+    Ok(screen.as_ref().is_none_or(can_composite))
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
