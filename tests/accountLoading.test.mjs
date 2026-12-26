@@ -117,13 +117,12 @@ test('unreadable accounts never count as a confirmed empty list', async (t) => {
 
 test('an ordinary refresh keeps visible cards, including when the index read fails', async (t) => {
   const refresh = Promise.withResolvers();
-  const { find, click, tick, commands } = await mount(t, {
-    list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }),
-    refresh_all_codex_accounts: () => refresh.promise,
-  });
+  const responses = { list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }) };
+  const { find, click, tick, commands } = await mount(t, responses);
+  responses.list_codex_accounts = () => refresh.promise;
   await click('.page-header button:first-child');
   await tick(1000);
-  assert.deepEqual(commands.slice(8), ['refresh_all_codex_accounts']);
+  assert.deepEqual(commands.slice(8), ['refresh_codex_account', 'list_codex_accounts']);
   assert.equal(find(spinner), null);
   assert.ok(find(card));
   await act(() => refresh.reject('Could not read account index'));
@@ -184,7 +183,7 @@ test('reading cached quotas on retry cannot trigger notifications, but refreshin
   const responses = {
     list_claude_accounts: () => lowQuota,
     list_codex_accounts: () => { throw new Error('Read failed'); },
-    refresh_all_claude_accounts: () => lowQuota,
+    refresh_claude_account: () => lowQuota.accounts[0],
   };
   const { click, tick } = await mount(t, responses, (window) => {
     window.localStorage.setItem('quota.notificationsEnabled', 'true');
@@ -205,10 +204,7 @@ test('a Copilot refresh failure shows a warning on the cached card without offer
   const account = { id: 'gh', githubLogin: 'octocat', usage: { premiumRequestsUsedPercent: 30 } };
   const { find, click, tray } = await mount(t, {
     list_github_copilot_accounts: () => ({ accounts: [account], unreadableCount: 0 }),
-    refresh_all_github_copilot_accounts: () => ({
-      accounts: [{ ...account, quotaQueryLastError: 'Refresh failed. Showing saved usage.' }],
-      unreadableCount: 0,
-    }),
+    refresh_github_copilot_account: () => { throw new Error('Refresh failed. Showing saved usage.'); },
   });
   await click('.page-header button:first-child');
   assert.match(find(card).textContent, /octocat.*Refresh failed/);

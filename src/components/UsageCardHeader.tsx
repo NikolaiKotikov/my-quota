@@ -1,8 +1,10 @@
 import { Pin, PinOff, Trash2 } from 'lucide-react';
+import { AccountRefreshControls, type RefreshActions } from './AccountRefreshControls';
 
 export interface UsageCardActions {
   busy: boolean;
   pinned: boolean;
+  refresh?: RefreshActions;
   dashboardMode?: boolean;
   onTogglePin: () => void;
   onRemove: () => void;
@@ -16,7 +18,7 @@ interface UsageCardHeaderProps extends UsageCardActions {
 }
 
 export function UsageCardHeader({
-  provider, label, plan, organization, busy, pinned, dashboardMode, onTogglePin, onRemove,
+  provider, label, plan, organization, busy, pinned, refresh, dashboardMode, onTogglePin, onRemove,
 }: UsageCardHeaderProps) {
   const name = label?.trim() || 'Unknown account';
   const at = name.indexOf('@');
@@ -33,7 +35,7 @@ export function UsageCardHeader({
         {subtitle ? <p>{subtitle}</p> : null}
       </div>
       <div className="button-row usage-card__actions">
-        {(!dashboardMode || pinned) ? (
+        {!dashboardMode ? (
           <button
             type="button"
             className={pinned ? 'usage-card__pin usage-card__pin--pinned' : 'usage-card__pin'}
@@ -43,9 +45,12 @@ export function UsageCardHeader({
             {pinned ? <PinOff size={14} /> : <Pin size={14} />}
           </button>
         ) : null}
-        <button type="button" onClick={onRemove} disabled={busy} aria-label={`Remove ${provider} account`}>
-          <Trash2 size={14} />
-        </button>
+        {refresh && <AccountRefreshControls provider={provider} busy={busy} {...refresh} />}
+        {!dashboardMode && (
+          <button type="button" onClick={onRemove} disabled={busy} aria-label={`Remove ${provider} account`}>
+            <Trash2 size={14} />
+          </button>
+        )}
       </div>
     </div>
   );

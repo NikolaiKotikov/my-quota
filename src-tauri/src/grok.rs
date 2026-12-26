@@ -1,5 +1,6 @@
 use base64::Engine;
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -94,6 +95,8 @@ pub struct GrokAccountSummary {
     pub has_grok_code_access: bool,
     pub quota: GrokQuotaSummary,
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
     pub quota_query_last_error_at: Option<i64>,
     pub requires_reauthentication: bool,
     pub usage_updated_at: Option<i64>,
@@ -880,11 +883,11 @@ fn record_usage_error(
     mut account: StoredGrokAccount,
     message: String,
 ) -> Result<GrokAccountSummary, String> {
-    account.quota_query_last_error = Some(message.clone());
+    account.quota_query_last_error = Some(message);
     account.quota_query_last_error_at = Some(now_timestamp());
     account.requires_reauthentication = false;
     save_account_in(storage_dir, &account)?;
-    Err(message)
+    Ok(account.to_summary())
 }
 
 fn record_refresh_error_in(
@@ -930,7 +933,12 @@ async fn fetch_usage(account: &StoredGrokAccount) -> Result<ParsedGrokQuota, Gro
         })?;
 
     let credits = fetch_billing(token, Some("credits")).await?;
-    let history = fetch_billing(token, None).await.ok();
+    let history = match fetch_billing(token, None).await {
+        Err(GrokUsageFetchError::Other(e)) if refresh_http::is_rate_limit(&e) => {
+            return Err(GrokUsageFetchError::Other(e));
+        }
+        result => result.ok(),
+    };
     let mut parsed =
         parse_quota_from_values(&credits, history.as_ref()).map_err(GrokUsageFetchError::Other)?;
     if parsed.plan.is_none() {
@@ -951,9 +959,13 @@ async fn fetch_billing(
         .get(&url)
         .header(ACCEPT, "application/json")
         .header(AUTHORIZATION, format!("Bearer {}", token))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|err| GrokUsageFetchError::Other(format!("Grok billing request failed: {}", err)))?;
+        .map_err(|err| {
+            GrokUsageFetchError::Other(format!("Grok billing request failed: {}", err))
+        })?;
+    refresh_http::check_rate_limit(&response).map_err(GrokUsageFetchError::Other)?;
     let status = response.status();
     let body = response.text().await.map_err(|err| {
         GrokUsageFetchError::Other(format!("Could not read Grok billing response: {}", err))
@@ -1006,6 +1018,7 @@ async fn fetch_subscription_tier(token: &str) -> Option<String> {
         .get(GROK_SUBSCRIPTIONS_ENDPOINT)
         .header(ACCEPT, "application/json")
         .header(AUTHORIZATION, format!("Bearer {}", token))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .ok()?;
@@ -1096,11 +1109,13 @@ async fn request_token_refresh(
             ("client_id", GROK_OAUTH_CLIENT_ID),
             ("refresh_token", refresh_token),
         ])
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| {
             GrokTokenRefreshError::Other(format!("Grok token refresh request failed: {}", err))
         })?;
+    refresh_http::check_rate_limit(&response).map_err(GrokTokenRefreshError::Other)?;
     let status = response.status();
     let body = response.text().await.map_err(|err| {
         GrokTokenRefreshError::Other(format!(
@@ -1344,6 +1359,7 @@ impl StoredGrokAccount {
             has_grok_code_access: self.has_grok_code_access,
             quota: self.quota.clone(),
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
             quota_query_last_error_at: self.quota_query_last_error_at,
             requires_reauthentication: self.requires_reauthentication,
             usage_updated_at: self.usage_updated_at,

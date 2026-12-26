@@ -10,6 +10,7 @@ mod github_copilot;
 pub mod grok;
 pub mod kiro;
 pub mod opencode_go;
+mod refresh_alarm;
 mod startup_window;
 mod tray;
 
@@ -49,6 +50,7 @@ pub fn run() {
     apply_appimage_gio_workaround();
 
     tauri::Builder::default()
+        .manage(refresh_alarm::RefreshAlarm::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main_window(app);
         }))
@@ -68,6 +70,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_status,
+            refresh_alarm::set_refresh_alarm,
             startup_window::get_startup_window_size,
             startup_window::set_startup_window_size,
             tray::update_tray_menu,

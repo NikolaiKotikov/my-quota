@@ -1,5 +1,6 @@
 use base64::Engine;
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -7,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+const REAUTHENTICATE: &str = "Kiro authorization expired. Reconnect your account.";
 const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "kiro_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "kiro_accounts.json";
@@ -88,6 +90,10 @@ pub struct KiroAccountSummary {
     pub status: Option<String>,
     pub status_reason: Option<String>,
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
+    #[serde(default)]
+    pub requires_reauthentication: bool,
     pub quota_query_last_error_at: Option<i64>,
     pub usage_updated_at: Option<i64>,
     pub created_at: i64,
@@ -743,14 +749,19 @@ async fn fetch_runtime_usage(access_token: &str, profile_arn: &str) -> Result<Va
     let response = reqwest::Client::new()
         .get(&url)
         .header("Authorization", format!("Bearer {}", access_token.trim()))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|e| format!("Kiro runtime usage request failed: {}", e))?;
+    refresh_http::check_rate_limit(&response)?;
 
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
 
     if !status.is_success() {
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(REAUTHENTICATE.to_string());
+        }
         // 403 typically means the account is banned/disabled
         if status == reqwest::StatusCode::FORBIDDEN {
             return Err(format!(
@@ -783,12 +794,17 @@ async fn try_refresh_token(refresh_token: &str) -> Result<Value, String> {
         .post(KIRO_REFRESH_ENDPOINT)
         .header("Content-Type", "application/json")
         .json(&json!({ "refreshToken": refresh_token }))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|e| format!("Kiro token refresh failed: {}", e))?;
+    refresh_http::check_rate_limit(&response)?;
 
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
+    if status == reqwest::StatusCode::UNAUTHORIZED || body.contains("invalid_grant") {
+        return Err(REAUTHENTICATE.to_string());
+    }
     if !status.is_success() {
         return Err(format!("Kiro refresh token error: status={}", status));
     }
@@ -1125,13 +1141,15 @@ async fn fetch_and_apply_usage(
 ) -> Result<(), String> {
     let usage = match fetch_runtime_usage(&account.access_token, profile_arn).await {
         Ok(u) => u,
+        // Only a rejected access token warrants an immediate token exchange.
+        // Leave network and quota failures to the account's refresh schedule.
+        Err(e) if e != REAUTHENTICATE => return Err(e),
         Err(e) => {
-            // Try refresh token if first attempt fails
             let refresh_token = account
                 .refresh_token
                 .as_deref()
                 .filter(|t| !t.is_empty())
-                .ok_or_else(|| e.clone())?;
+                .ok_or(e)?;
             let new_token = try_refresh_token(refresh_token).await?;
             if let Some(at) = pick_string(Some(&new_token), &[&["accessToken"], &["access_token"]])
             {
@@ -1367,6 +1385,9 @@ impl StoredKiroAccount {
             status: self.status.clone(),
             status_reason: self.status_reason.clone(),
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
+            requires_reauthentication: self.quota_query_last_error.as_deref()
+                == Some(REAUTHENTICATE),
             quota_query_last_error_at: self.quota_query_last_error_at,
             usage_updated_at: self.usage_updated_at,
             created_at: self.created_at,

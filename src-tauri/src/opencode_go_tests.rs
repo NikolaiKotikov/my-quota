@@ -208,3 +208,21 @@ fn keeps_the_reset_for_a_started_rolling_window() {
     assert!(!partial.five_hour.starts_on_first_use);
     assert_eq!(partial.five_hour.reset_at, Some(NOW + 2 * 60 * 60));
 }
+
+#[test]
+fn refresh_controls_get_expired_access_and_saved_retry_deadlines() {
+    let mut account = stored("work");
+    account.quota_query_last_error = Some(usage_error_message(401));
+    assert!(account.to_summary().requires_reauthentication);
+
+    let deadline = "2026-12-26T14:00:00.500Z";
+    account.quota_query_last_error = Some(format!("Rate limited. Retry after {}.", deadline));
+    let result = serde_json::to_value(account.to_summary()).unwrap();
+    assert_eq!(result["requiresReauthentication"], false);
+    assert_eq!(
+        result["retryAtMs"],
+        chrono::DateTime::parse_from_rfc3339(deadline)
+            .unwrap()
+            .timestamp_millis()
+    );
+}

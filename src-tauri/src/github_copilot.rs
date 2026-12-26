@@ -1,5 +1,6 @@
 use base64::Engine;
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use rand::Rng;
 use reqwest::header::{ACCEPT, AUTHORIZATION, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+const REAUTHENTICATE: &str = "GitHub authorization expired. Reconnect your account.";
 const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "github_copilot_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "github_copilot_accounts.json";
@@ -153,6 +155,10 @@ pub struct GitHubCopilotAccountSummary {
     usage: GitHubCopilotUsageSummary,
     usage_updated_at: Option<i64>,
     quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_at_ms: Option<i64>,
+    #[serde(default)]
+    requires_reauthentication: bool,
     quota_query_last_error_at: Option<i64>,
     created_at: i64,
     last_used: i64,
@@ -347,6 +353,9 @@ fn account_summary(account: StoredGitHubCopilotAccount) -> GitHubCopilotAccountS
         usage: usage_summary(&account),
         usage_updated_at: account.usage_updated_at,
         quota_query_last_error: account.quota_query_last_error.clone(),
+        retry_at_ms: refresh_http::retry_at_ms(account.quota_query_last_error.as_deref()),
+        requires_reauthentication: account.quota_query_last_error.as_deref()
+            == Some(REAUTHENTICATE),
         quota_query_last_error_at: account.quota_query_last_error_at,
         created_at: account.created_at,
         last_used: account.last_used,
@@ -690,9 +699,14 @@ async fn fetch_copilot_user_info(
         .header(ACCEPT, "application/json")
         .header("X-GitHub-Api-Version", "2025-04-01")
         .header(AUTHORIZATION, format!("token {}", github_access_token))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| format!("Could not request Copilot user info: {}", err))?;
+    refresh_http::check_rate_limit(&response)?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(REAUTHENTICATE.to_string());
+    }
 
     if !response.status().is_success() {
         return Err(format!(
@@ -710,6 +724,7 @@ async fn fetch_copilot_user_info(
 async fn fetch_copilot_token(
     client: &reqwest::Client,
     github_access_token: &str,
+    has_saved_quota: bool,
 ) -> Result<CopilotTokenBundle, String> {
     let response = client
         .get(GITHUB_COPILOT_TOKEN_ENDPOINT)
@@ -717,9 +732,14 @@ async fn fetch_copilot_token(
         .header(ACCEPT, "application/json")
         .header("X-GitHub-Api-Version", "2025-04-01")
         .header(AUTHORIZATION, format!("token {}", github_access_token))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| format!("Could not request Copilot token: {}", err))?;
+    refresh_http::check_rate_limit(&response)?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(REAUTHENTICATE.to_string());
+    }
 
     if !response.status().is_success() {
         return Err(format!(
@@ -737,9 +757,16 @@ async fn fetch_copilot_token(
             .message
             .unwrap_or_else(|| "Copilot token missing".to_string())
     })?;
-    let user_info = fetch_copilot_user_info(client, github_access_token)
-        .await
-        .ok();
+    let user_info = match fetch_copilot_user_info(client, github_access_token).await {
+        Err(error)
+            if has_saved_quota
+                || error == REAUTHENTICATE
+                || refresh_http::is_rate_limit(&error) =>
+        {
+            return Err(error);
+        }
+        result => result.ok(),
+    };
 
     Ok(CopilotTokenBundle {
         token,
@@ -773,7 +800,7 @@ async fn build_payload_from_github_access_token(
         .ok()
         .flatten()
         .or(user.email);
-    let copilot = fetch_copilot_token(&client, &github_access_token).await?;
+    let copilot = fetch_copilot_token(&client, &github_access_token, false).await?;
 
     Ok(GitHubCopilotOAuthCompletePayload {
         github_login: user.login,
@@ -895,7 +922,27 @@ pub async fn refresh_github_copilot_account(
     account_id: String,
 ) -> Result<GitHubCopilotAccountSummary, String> {
     let mut account = load_account(&account_id)?;
-    let bundle = fetch_copilot_token(&reqwest::Client::new(), &account.github_access_token).await?;
+    let bundle = match fetch_copilot_token(
+        &reqwest::Client::new(),
+        &account.github_access_token,
+        account.copilot_quota_snapshots.is_some(),
+    )
+    .await
+    {
+        Ok(bundle) => bundle,
+        Err(error) => {
+            account.quota_query_last_error = Some(
+                if error == REAUTHENTICATE || refresh_http::is_rate_limit(&error) {
+                    error
+                } else {
+                    "Refresh failed. Showing saved usage.".to_string()
+                },
+            );
+            account.quota_query_last_error_at = Some(now_timestamp());
+            save_account(&account)?;
+            return Ok(account_summary(account));
+        }
+    };
     let now = now_timestamp();
 
     account.copilot_token = bundle.token;

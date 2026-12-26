@@ -48,7 +48,7 @@ test('arrows swap connected neighbors without moving disconnected providers', as
   assertOrderHidden();
   await act(() => last.resolve(empty));
   assert.deepEqual(providerNames(), ['Claude', 'Codex']);
-  assert.match(find('.settings-hint').textContent, /Pin accounts/);
+  assert.match(find('.settings-hint').textContent, /pinned by default/);
   assert.ok(find('[aria-label="Move Claude up"]').disabled);
   assert.ok(find('[aria-label="Move Codex down"]').disabled);
 

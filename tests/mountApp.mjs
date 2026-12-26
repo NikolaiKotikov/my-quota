@@ -24,18 +24,37 @@ export async function mount(t, responses, setup) {
   // React checks for input event support when its DOM renderer loads.
   const { createRoot } = await import('react-dom/client');
   setup?.(window);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const commands = [];
   const tray = [];
-  mockIPC((command, args) => {
+  const listed = new Map();
+  mockIPC(async (command, args) => {
     if (command === 'update_tray_menu') {
       tray.push(args.snapshot);
       return;
     }
     commands.push(command);
     if (command === 'get_startup_window_size' && !responses[command]) return startupWindow;
+    if (command.startsWith('list_')) {
+      const result = await (responses[command]?.(args) ?? empty);
+      for (const account of result.accounts) {
+        const refresh = command.replace(/^list_/, 'refresh_').slice(0, -1);
+        listed.set(refresh + account.id, account);
+      }
+      return result;
+    }
+    if (!responses[command] && listed.has(command + args?.accountId)) {
+      return listed.get(command + args.accountId);
+    }
     return responses[command]?.(args) ?? empty;
   }, { shouldMockEvents: true });
+
+  // The event plugin sends eventId, while the current Tauri mock looks up id.
+  // Remove Strict Mode's first registration from both mock callback lists.
+  const ipc = window.__TAURI_INTERNALS__;
+  const invoke = ipc.invoke;
+  ipc.invoke = (command, args, options) => invoke(command,
+    command === 'plugin:event|unlisten' ? { ...args, id: args.eventId } : args, options);
 
   const root = createRoot(document.body);
   t.after(async () => {
@@ -47,9 +66,9 @@ export async function mount(t, responses, setup) {
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   });
   await act(() => root.render(createElement(StrictMode, null, createElement(App))));
-  assert.equal(commands.length, 8);
-  assert.equal(new Set(commands).size, 8);
-  assert.ok(commands.every((command) => command.startsWith('list_')));
+  assert.equal(new Set(commands.slice(0, 8)).size, 8);
+  assert.ok(commands.slice(0, 8).every((command) => command.startsWith('list_')));
+  assert.ok(commands.slice(8).every((command) => /^refresh_.*_account$/.test(command)));
   return {
     commands, tray,
     tick: (ms) => act(() => t.mock.timers.tick(ms)),

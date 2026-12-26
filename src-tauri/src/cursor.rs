@@ -1,5 +1,6 @@
 use base64::Engine;
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -7,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+const REAUTHENTICATE: &str = "Cursor session expired. Re-import or reconnect your account.";
 const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "cursor_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "cursor_accounts.json";
@@ -140,6 +142,10 @@ pub struct CursorAccountSummary {
     pub on_demand_limit: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
+    #[serde(default)]
+    pub requires_reauthentication: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage_updated_at: Option<i64>,
     pub created_at: i64,
@@ -524,6 +530,11 @@ impl StoredCursorAccount {
             on_demand_used: self.on_demand_used,
             on_demand_limit: self.on_demand_limit,
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
+            requires_reauthentication: matches!(
+                self.quota_query_last_error.as_deref(),
+                Some(REAUTHENTICATE | "cursor_auth_expired")
+            ),
             usage_updated_at: self.usage_updated_at,
             created_at: self.created_at,
             last_used: self.last_used,
@@ -628,6 +639,7 @@ async fn exchange_refresh_token(
         .send()
         .await
         .map_err(|e| format!("Cursor token refresh request failed: {}", e))?;
+    refresh_http::check_rate_limit(&resp)?;
 
     let status = resp.status().as_u16();
     if status == 401 || status == 403 {
@@ -663,6 +675,7 @@ async fn fetch_usage_raw(
         .send()
         .await
         .map_err(|e| format!("Cursor usage request failed: {}", e))?;
+    refresh_http::check_rate_limit(&resp)?;
 
     let status = resp.status().as_u16();
     if status == 401 || status == 403 {
@@ -745,6 +758,10 @@ async fn do_refresh_account(mut account: StoredCursorAccount) -> StoredCursorAcc
                             false
                         }
                     }
+                    Err(error) if error != "cursor_refresh_expired" => {
+                        account.quota_query_last_error = Some(error);
+                        return account;
+                    }
                     _ => false,
                 }
             } else {
@@ -758,14 +775,15 @@ async fn do_refresh_account(mut account: StoredCursorAccount) -> StoredCursorAcc
                         account.quota_query_last_error = None;
                         account.usage_updated_at = Some(now_ts_millis());
                     }
+                    Err(e) if e == "cursor_auth_expired" => {
+                        account.quota_query_last_error = Some(REAUTHENTICATE.to_string());
+                    }
                     Err(e) => {
                         account.quota_query_last_error = Some(e);
                     }
                 }
             } else {
-                account.quota_query_last_error = Some(
-                    "Cursor session expired. Re-import or reconnect your account.".to_string(),
-                );
+                account.quota_query_last_error = Some(REAUTHENTICATE.to_string());
             }
         }
         Err(e) => {
@@ -1085,7 +1103,9 @@ pub async fn refresh_cursor_account(account_id: String) -> Result<CursorAccountS
     let dir = quota_storage_dir()?;
     let account = load_account_in(&dir, &account_id)?;
     let refreshed = do_refresh_account(account).await;
-    upsert_account_in(&dir, refreshed)
+    // Different accounts can refresh concurrently without rewriting the index.
+    save_account_in(&dir, &refreshed)?;
+    Ok(refreshed.to_summary())
 }
 
 #[tauri::command]

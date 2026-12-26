@@ -6,7 +6,7 @@
 
 Monitor your AI & dev tool usage in one place.
 
-Quota is a desktop app for monitoring AI usage across accounts. Connect your accounts for each provider, refresh usage and pin accounts to the dashboard for easy tracking.
+Quota is a desktop app for monitoring AI usage across accounts. Connect your accounts to see their usage on the dashboard and choose how often each account refreshes.
 
 ## Supported Providers
 
@@ -41,6 +41,12 @@ Every provider saves its raw auth info in the Rust backend and only secure accou
 
 ![Accounts page](screenshots/accounts_page.png)
 
+### Refreshing accounts
+
+Quota pins accounts by default and refreshes each pinned account once at launch, even when auto refresh is off. Use the refresh icon on a card to update that account immediately. The **⋮** menu lets you turn on **Auto refresh** and choose an interval from 30 seconds to 1 hour. The default is off with a 2-minute interval.
+
+Open **View all accounts** to unpin, pin or remove an account. Unpinning pauses auto refresh and keeps the selected interval. Hiding a provider, collapsing a section or closing the window to the tray leaves the schedule running. Manual bulk refreshes include unpinned accounts.
+
 ### Settings
 
 ![Settings page](screenshots/settings_page.png)
@@ -53,17 +59,17 @@ The size takes effect after **Quit Quota** and a new launch. Restoring from the 
 
 - Dashboard for connected accounts
 - Ordering of providers in Settings
-- Account pinning in Dashboard
+- Accounts pinned to the dashboard by default
 - Toggle provider visibility without disconnection of accounts
 - Dashboard Layouts: Default, Compact, List
-- List-mode account actions stay anchored to the far-right edge for easier removal
+- List-mode account actions stay anchored to the far-right edge
 - Theme Modes: System, Dark, Light
 - Show usage as Remaining or Used: one setting for every usage bar, percentage, and tray line
 - Safe JSON Export for account summaries
-- Opt-in auto refresh with a configurable interval
+- Opt-in auto refresh with a separate interval for each account
 - System tray with compact usage for every connected account, background refresh, and click-to-restore behavior
 - Opt-in desktop notifications when a quota drops below a configurable threshold
-- Account Pages for providers with refresh and delete buttons
+- Account pages with refresh, pin and remove buttons
 - Codex cards show each plan's actual usage windows and the number of available limit resets when reported
 - Clear Codex, Claude Code, and Grok reauthentication prompts when saved authorization expires
 - Antigravity AI credit display when credits are available

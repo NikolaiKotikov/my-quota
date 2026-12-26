@@ -43,7 +43,6 @@ import {
   deleteAntigravityAccount,
   importAntigravityFromLocal,
   listAntigravityAccounts,
-  refreshAllAntigravityAccounts,
   refreshAntigravityAccount,
   startAntigravityOAuthLogin,
   type AntigravityAccountSummary,
@@ -57,7 +56,6 @@ import {
   deleteCodexAccount,
   importCodexFromLocal,
   listCodexAccounts,
-  refreshAllCodexAccounts,
   refreshCodexAccount,
   startCodexOAuthLogin,
   type CodexAccountSummary,
@@ -69,7 +67,6 @@ import {
   completeClaudeOAuthLogin,
   deleteClaudeAccount,
   listClaudeAccounts,
-  refreshAllClaudeAccounts,
   refreshClaudeAccount,
   startClaudeOAuthLogin,
   type ClaudeAccountSummary,
@@ -83,7 +80,6 @@ import {
   getKiroPlanDisplayName,
   importKiroFromLocal,
   listKiroAccounts,
-  refreshAllKiroAccounts,
   refreshKiroAccount,
   startKiroOAuthLogin,
   type KiroAccountSummary,
@@ -96,7 +92,6 @@ import {
   getCursorPlanBadge,
   importCursorFromLocal,
   listCursorAccounts,
-  refreshAllCursorAccounts,
   refreshCursorAccount,
   startCursorOAuthLogin,
   type CursorAccountSummary,
@@ -107,7 +102,6 @@ import {
   completeGitHubCopilotLogin,
   deleteGitHubCopilotAccount,
   listGitHubCopilotAccounts,
-  refreshAllGitHubCopilotAccounts,
   refreshGitHubCopilotAccount,
   startGitHubCopilotLogin,
   type GitHubCopilotAccountSummary,
@@ -120,7 +114,6 @@ import {
   getGrokPlanDisplayName,
   importGrokFromLocal,
   listGrokAccounts,
-  refreshAllGrokAccounts,
   refreshGrokAccount,
   startGrokOAuthLogin,
   type GrokAccountSummary,
@@ -130,28 +123,19 @@ import {
   addOpenCodeGoAccount,
   deleteOpenCodeGoAccount,
   listOpenCodeGoAccounts,
-  refreshAllOpenCodeGoAccounts,
+  refreshOpenCodeGoAccount,
   type OpenCodeGoAccountSummary,
   type OpenCodeGoWindow,
 } from './data/opencodeGo';
 import type { AccountStatus } from './data/accountList';
+import type { QuotaAccount } from './data/accountRefresh';
+import { useRefreshSchedule } from './data/useRefreshSchedule';
 import { useProviderAccounts } from './data/useProviderAccounts';
 import { integrations } from './data/integrations';
 import { listenForTrayRefresh, updateTrayMenu } from './data/tray';
 import { buildTrayUsageRows, type TrayProviderKey } from './data/trayRows';
 
-type AppView =
-  | 'dashboard'
-  | 'settings'
-  | 'integrations'
-  | 'github-copilot-accounts'
-  | 'codex-accounts'
-  | 'antigravity-accounts'
-  | 'claude-accounts'
-  | 'kiro-accounts'
-  | 'cursor-accounts'
-  | 'grok-accounts'
-  | 'opencode-go-accounts';
+type AppView = 'dashboard' | 'settings' | 'integrations' | ProviderKey;
 
 type ThemeMode = 'system' | 'dark' | 'light';
 type ProviderKey = TrayProviderKey;
@@ -169,14 +153,8 @@ const SIDEBAR_COLLAPSED_KEY = 'quota.sidebarCollapsed';
 const SIDEBAR_NARROW_MAX_WIDTH = 1040;
 const SIDEBAR_NARROW_QUERY = `(max-width: ${SIDEBAR_NARROW_MAX_WIDTH}px)`;
 const PROVIDER_ORDER_KEY = 'quota.providerOrder';
-const PINNED_ACCOUNTS_KEY = 'quota.pinnedAccounts';
 const HIDDEN_PROVIDERS_KEY = 'quota.hiddenProviders';
 const COLLAPSED_PROVIDERS_KEY = 'quota.collapsedProviders';
-const AUTO_REFRESH_ENABLED_KEY = 'quota.autoRefreshEnabled';
-const AUTO_REFRESH_INTERVAL_SECONDS_KEY = 'quota.autoRefreshIntervalSeconds';
-const DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS = 120;
-const MIN_AUTO_REFRESH_INTERVAL_SECONDS = 30;
-const MAX_AUTO_REFRESH_INTERVAL_SECONDS = 3600;
 const NOTIFICATIONS_ENABLED_KEY = 'quota.notificationsEnabled';
 const NOTIFICATION_THRESHOLD_KEY = 'quota.notificationThreshold';
 const DEFAULT_NOTIFICATION_THRESHOLD = 20;
@@ -236,24 +214,6 @@ function storeProviderOrder(value: ProviderKey[]) {
   }
 }
 
-function readStoredPinnedAccounts(): Set<string> {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(PINNED_ACCOUNTS_KEY) ?? '[]') as unknown;
-    if (!Array.isArray(stored)) return new Set();
-    return new Set(stored.filter((item): item is string => typeof item === 'string'));
-  } catch {
-    return new Set();
-  }
-}
-
-function storePinnedAccounts(value: Set<string>) {
-  try {
-    window.localStorage.setItem(PINNED_ACCOUNTS_KEY, JSON.stringify([...value]));
-  } catch {
-    // best-effort
-  }
-}
-
 function readStoredHiddenProviders(): Set<ProviderKey> {
   try {
     const stored = JSON.parse(window.localStorage.getItem(HIDDEN_PROVIDERS_KEY) ?? '[]') as unknown;
@@ -287,44 +247,6 @@ function storeCollapsedProviders(value: Set<ProviderKey>) {
     window.localStorage.setItem(COLLAPSED_PROVIDERS_KEY, JSON.stringify([...value]));
   } catch {
     // best-effort
-  }
-}
-
-function readStoredAutoRefreshEnabled() {
-  try {
-    return window.localStorage.getItem(AUTO_REFRESH_ENABLED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function storeAutoRefreshEnabled(value: boolean) {
-  try {
-    window.localStorage.setItem(AUTO_REFRESH_ENABLED_KEY, String(value));
-  } catch {
-    // Preference persistence is best-effort so private browsing/storage errors do not break the UI.
-  }
-}
-
-function clampAutoRefreshIntervalSeconds(value: number) {
-  if (!Number.isFinite(value)) return DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS;
-  return Math.min(MAX_AUTO_REFRESH_INTERVAL_SECONDS, Math.max(MIN_AUTO_REFRESH_INTERVAL_SECONDS, Math.round(value)));
-}
-
-function readStoredAutoRefreshIntervalSeconds() {
-  try {
-    const stored = Number(window.localStorage.getItem(AUTO_REFRESH_INTERVAL_SECONDS_KEY));
-    return clampAutoRefreshIntervalSeconds(stored || DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS);
-  } catch {
-    return DEFAULT_AUTO_REFRESH_INTERVAL_SECONDS;
-  }
-}
-
-function storeAutoRefreshIntervalSeconds(value: number) {
-  try {
-    window.localStorage.setItem(AUTO_REFRESH_INTERVAL_SECONDS_KEY, String(clampAutoRefreshIntervalSeconds(value)));
-  } catch {
-    // Preference persistence is best-effort so private browsing/storage errors do not break the UI.
   }
 }
 
@@ -516,11 +438,6 @@ async function notifyLowQuota(title: string, body: string) {
   }
 }
 
-function getVisibleAccounts<T extends { id: string }>(accounts: T[], pinnedAccounts: Set<string>): T[] {
-  const pinned = accounts.filter((a) => pinnedAccounts.has(a.id));
-  return pinned.length > 0 ? pinned : accounts.slice(0, 2);
-}
-
 function getDuplicateEmailIds(accounts: { id: string; email: string }[]) {
   const firstByEmail = new Map<string, string>();
   const duplicates = new Set<string>();
@@ -547,34 +464,31 @@ export function App() {
   const sidebarCollapsed = narrowSidebarViewport ? !narrowSidebarExpanded : sidebarPreferenceCollapsed;
   const [usageDisplayMode, setUsageDisplayMode] = useState<UsageDisplayMode>(() => readStoredUsageDisplayMode());
   const [providerOrder, setProviderOrder] = useState<ProviderKey[]>(() => readStoredProviderOrder());
-  const [pinnedAccounts, setPinnedAccounts] = useState<Set<string>>(() => readStoredPinnedAccounts());
   const [hiddenProviders, setHiddenProviders] = useState<Set<ProviderKey>>(() => readStoredHiddenProviders());
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(() => readStoredAutoRefreshEnabled());
-  const [autoRefreshIntervalSeconds, setAutoRefreshIntervalSeconds] = useState(() => readStoredAutoRefreshIntervalSeconds());
   const {
     setAccounts: setCopilotAccounts, setBusy: setCopilotBusy, setError: setCopilotError, ...copilot
-  } = useProviderAccounts(listGitHubCopilotAccounts, refreshAllGitHubCopilotAccounts);
+  } = useProviderAccounts('githubCopilot', listGitHubCopilotAccounts, refreshGitHubCopilotAccount, deleteGitHubCopilotAccount);
   const {
     setAccounts: setCodexAccounts, setBusy: setCodexBusy, setError: setCodexError, ...codex
-  } = useProviderAccounts(listCodexAccounts, refreshAllCodexAccounts);
+  } = useProviderAccounts('codex', listCodexAccounts, refreshCodexAccount, deleteCodexAccount);
   const {
     setAccounts: setAntigravityAccounts, setBusy: setAntigravityBusy, setError: setAntigravityError, ...antigravity
-  } = useProviderAccounts(listAntigravityAccounts, refreshAllAntigravityAccounts);
+  } = useProviderAccounts('antigravity', listAntigravityAccounts, refreshAntigravityAccount, deleteAntigravityAccount);
   const {
     setAccounts: setClaudeAccounts, setBusy: setClaudeBusy, setError: setClaudeError, ...claude
-  } = useProviderAccounts(listClaudeAccounts, refreshAllClaudeAccounts);
+  } = useProviderAccounts('claude', listClaudeAccounts, refreshClaudeAccount, deleteClaudeAccount);
   const {
     setAccounts: setKiroAccounts, setBusy: setKiroBusy, setError: setKiroError, ...kiro
-  } = useProviderAccounts(listKiroAccounts, refreshAllKiroAccounts);
+  } = useProviderAccounts('kiro', listKiroAccounts, refreshKiroAccount, deleteKiroAccount);
   const {
     setAccounts: setCursorAccounts, setBusy: setCursorBusy, setError: setCursorError, ...cursor
-  } = useProviderAccounts(listCursorAccounts, refreshAllCursorAccounts);
+  } = useProviderAccounts('cursor', listCursorAccounts, refreshCursorAccount, deleteCursorAccount);
   const {
     setAccounts: setGrokAccounts, setBusy: setGrokBusy, setError: setGrokError, ...grok
-  } = useProviderAccounts(listGrokAccounts, refreshAllGrokAccounts);
+  } = useProviderAccounts('grok', listGrokAccounts, refreshGrokAccount, deleteGrokAccount);
   const {
     setAccounts: setOpenCodeGoAccounts, setBusy: setOpenCodeGoBusy, setError: setOpenCodeGoError, ...openCodeGo
-  } = useProviderAccounts(listOpenCodeGoAccounts, refreshAllOpenCodeGoAccounts);
+  } = useProviderAccounts('opencodeGo', listOpenCodeGoAccounts, refreshOpenCodeGoAccount, deleteOpenCodeGoAccount);
   const [copilotLogin, setCopilotLogin] = useState<GitHubCopilotOAuthStartResponse | null>(null);
   const [codexLogin, setCodexLogin] = useState<CodexOAuthStartResponse | null>(null);
   const [antigravityLogin, setAntigravityLogin] = useState<AntigravityOAuthStartResponse | null>(null);
@@ -586,8 +500,8 @@ export function App() {
   const [claudeEmailHint, setClaudeEmailHint] = useState('');
   const [openCodeGoFormOpen, setOpenCodeGoFormOpen] = useState(false);
   const [trayRefreshing, setTrayRefreshing] = useState(false);
-  const autoRefreshRunningRef = useRef(false);
-  const autoRefreshTickRef = useRef<() => Promise<void>>(async () => {});
+  const trayRefreshRunningRef = useRef(false);
+  const trayRefreshRef = useRef<() => Promise<void>>(async () => {});
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => readStoredNotificationsEnabled());
   const [notificationThreshold, setNotificationThreshold] = useState(() => readStoredNotificationThreshold());
   const notifiedMetricsRef = useRef<Set<string>>(new Set());
@@ -596,7 +510,7 @@ export function App() {
   const providers = { githubCopilot: copilot, codex, antigravity, claude, kiro, cursor, grok, opencodeGo: openCodeGo };
   const providerList = Object.values(providers);
   const connectedProviderOrder = providerOrder.filter((key) => providers[key].accounts.length > 0);
-  const refreshable = providerList.filter((provider) => provider.accounts.length > 0 && !provider.busy);
+  const refreshable = providerList.filter((provider) => !provider.refreshDisabled);
   const loading = providerList.some((provider) => provider.loading);
   const failures = PROVIDERS.filter(({ key }) => providers[key].loadError !== null)
     .map(({ key, name }) => ({ name, provider: providers[key] }));
@@ -626,6 +540,10 @@ export function App() {
 
   useEffect(() => {
     try {
+      // Legacy global refresh and opt-in pinning do not carry over to individual accounts.
+      window.localStorage.removeItem('quota.pinnedAccounts');
+      window.localStorage.removeItem('quota.autoRefreshEnabled');
+      window.localStorage.removeItem('quota.autoRefreshIntervalSeconds');
       window.localStorage.removeItem('quota.dashboardViewMode');
       window.localStorage.removeItem('quota.accountPagesViewMode');
     } catch {
@@ -638,20 +556,8 @@ export function App() {
   }, [providerOrder]);
 
   useEffect(() => {
-    storePinnedAccounts(pinnedAccounts);
-  }, [pinnedAccounts]);
-
-  useEffect(() => {
     storeHiddenProviders(hiddenProviders);
   }, [hiddenProviders]);
-
-  useEffect(() => {
-    storeAutoRefreshEnabled(autoRefreshEnabled);
-  }, [autoRefreshEnabled]);
-
-  useEffect(() => {
-    storeAutoRefreshIntervalSeconds(autoRefreshIntervalSeconds);
-  }, [autoRefreshIntervalSeconds]);
 
   useEffect(() => {
     storeNotificationsEnabled(notificationsEnabled);
@@ -731,19 +637,6 @@ export function App() {
     }
   }
 
-  async function removeOpenCodeGoAccount(accountId: string) {
-    setOpenCodeGoBusy(true);
-    try {
-      await deleteOpenCodeGoAccount(accountId);
-      setOpenCodeGoAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
-      setOpenCodeGoError(null);
-    } catch (error) {
-      setOpenCodeGoError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setOpenCodeGoBusy(false);
-    }
-  }
-
   async function startCopilotAuth() {
     setCopilotBusy(true);
     try {
@@ -802,32 +695,6 @@ export function App() {
     }
   }
 
-  async function refreshCopilotAccount(accountId: string) {
-    setCopilotBusy(true);
-    try {
-      const account = await refreshGitHubCopilotAccount(accountId);
-      setCopilotAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setCopilotError(null);
-    } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCopilotBusy(false);
-    }
-  }
-
-  async function removeCopilotAccount(accountId: string) {
-    setCopilotBusy(true);
-    try {
-      await deleteGitHubCopilotAccount(accountId);
-      setCopilotAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
-      setCopilotError(null);
-    } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCopilotBusy(false);
-    }
-  }
-
   async function importLocalCodex() {
     setCodexBusy(true);
     try {
@@ -873,18 +740,20 @@ export function App() {
   async function completeCodexAuth() {
     if (!codexLogin) return;
     setCodexBusy(true);
+    let account: CodexAccountSummary;
     try {
-      const connectedAccount = await completeCodexOAuthLogin(codexLogin.loginId);
-      const account = await refreshCodexAccount(connectedAccount.id);
+      account = await completeCodexOAuthLogin(codexLogin.loginId);
       setCodexAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setCodexLogin(null);
       setView('dashboard');
       setCodexError(null);
     } catch (error) {
       setCodexError(error instanceof Error ? error.message : String(error));
+      return;
     } finally {
       setCodexBusy(false);
     }
+    void codex.refreshOne(account);
   }
 
   async function cancelCodexAuth() {
@@ -892,32 +761,6 @@ export function App() {
     try {
       await cancelCodexOAuthLogin(codexLogin?.loginId);
       setCodexLogin(null);
-      setCodexError(null);
-    } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCodexBusy(false);
-    }
-  }
-
-  async function refreshCodex(accountId: string) {
-    setCodexBusy(true);
-    try {
-      const account = await refreshCodexAccount(accountId);
-      setCodexAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setCodexError(null);
-    } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCodexBusy(false);
-    }
-  }
-
-  async function removeCodexAccount(accountId: string) {
-    setCodexBusy(true);
-    try {
-      await deleteCodexAccount(accountId);
-      setCodexAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
       setCodexError(null);
     } catch (error) {
       setCodexError(error instanceof Error ? error.message : String(error));
@@ -997,32 +840,6 @@ export function App() {
     }
   }
 
-  async function refreshAntigravity(accountId: string) {
-    setAntigravityBusy(true);
-    try {
-      const account = await refreshAntigravityAccount(accountId);
-      setAntigravityAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setAntigravityError(null);
-    } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setAntigravityBusy(false);
-    }
-  }
-
-  async function removeAntigravityAccount(accountId: string) {
-    setAntigravityBusy(true);
-    try {
-      await deleteAntigravityAccount(accountId);
-      setAntigravityAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
-      setAntigravityError(null);
-    } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setAntigravityBusy(false);
-    }
-  }
-
   async function startClaudeAuth() {
     setClaudeBusy(true);
     try {
@@ -1056,13 +873,13 @@ export function App() {
   async function completeClaudeAuth() {
     if (!claudeLogin) return;
     setClaudeBusy(true);
+    let account: ClaudeAccountSummary;
     try {
-      const connectedAccount = await completeClaudeOAuthLogin(
+      account = await completeClaudeOAuthLogin(
         claudeLogin.loginId,
         claudeCallbackInput,
         claudeEmailHint,
       );
-      const account = await refreshClaudeAccount(connectedAccount.id);
       setClaudeAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setClaudeLogin(null);
       setClaudeCallbackInput('');
@@ -1071,9 +888,11 @@ export function App() {
       setClaudeError(null);
     } catch (error) {
       setClaudeError(error instanceof Error ? error.message : String(error));
+      return;
     } finally {
       setClaudeBusy(false);
     }
+    void claude.refreshOne(account);
   }
 
   async function cancelClaudeAuth() {
@@ -1083,32 +902,6 @@ export function App() {
       setClaudeLogin(null);
       setClaudeCallbackInput('');
       setClaudeEmailHint('');
-      setClaudeError(null);
-    } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setClaudeBusy(false);
-    }
-  }
-
-  async function refreshClaude(accountId: string) {
-    setClaudeBusy(true);
-    try {
-      const account = await refreshClaudeAccount(accountId);
-      setClaudeAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setClaudeError(null);
-    } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setClaudeBusy(false);
-    }
-  }
-
-  async function removeClaudeAccount(accountId: string) {
-    setClaudeBusy(true);
-    try {
-      await deleteClaudeAccount(accountId);
-      setClaudeAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
       setClaudeError(null);
     } catch (error) {
       setClaudeError(error instanceof Error ? error.message : String(error));
@@ -1191,32 +984,6 @@ export function App() {
     }
   }
 
-  async function refreshKiro(accountId: string) {
-    setKiroBusy(true);
-    try {
-      const account = await refreshKiroAccount(accountId);
-      setKiroAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setKiroError(null);
-    } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setKiroBusy(false);
-    }
-  }
-
-  async function removeKiroAccount(accountId: string) {
-    setKiroBusy(true);
-    try {
-      await deleteKiroAccount(accountId);
-      setKiroAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
-      setKiroError(null);
-    } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setKiroBusy(false);
-    }
-  }
-
   async function importLocalCursor() {
     setCursorBusy(true);
     try {
@@ -1287,36 +1054,11 @@ export function App() {
     }
   }
 
-  async function refreshCursor(accountId: string) {
-    setCursorBusy(true);
-    try {
-      const account = await refreshCursorAccount(accountId);
-      setCursorAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setCursorError(null);
-    } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCursorBusy(false);
-    }
-  }
-
-  async function removeCursorAccount(accountId: string) {
-    setCursorBusy(true);
-    try {
-      await deleteCursorAccount(accountId);
-      setCursorAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
-      setCursorError(null);
-    } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCursorBusy(false);
-    }
-  }
-
   async function importLocalGrok() {
     setGrokBusy(true);
+    let accounts: GrokAccountSummary[];
     try {
-      const accounts = await importGrokFromLocal();
+      accounts = await importGrokFromLocal();
       setGrokAccounts((prev) => {
         const byId = new Map(prev.map((a) => [a.id, a]));
         for (const a of accounts) byId.set(a.id, a);
@@ -1324,14 +1066,13 @@ export function App() {
       });
       setView('dashboard');
       setGrokError(null);
-      for (const account of accounts) {
-        void refreshGrok(account.id);
-      }
     } catch (error) {
       setGrokError(error instanceof Error ? error.message : String(error));
+      return;
     } finally {
       setGrokBusy(false);
     }
+    for (const account of accounts) void grok.refreshOne(account);
   }
 
   async function startGrokAuth() {
@@ -1387,45 +1128,12 @@ export function App() {
     }
   }
 
-  async function refreshGrok(accountId: string) {
-    setGrokBusy(true);
-    try {
-      const account = await refreshGrokAccount(accountId);
-      setGrokAccounts((accounts) => accounts.map((item) => (item.id === account.id ? account : item)));
-      setGrokError(null);
-    } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setGrokBusy(false);
-    }
-  }
-
-  async function removeGrokAccount(accountId: string) {
-    setGrokBusy(true);
-    try {
-      await deleteGrokAccount(accountId);
-      setGrokAccounts((accounts) => accounts.filter((item) => item.id !== accountId));
-      setGrokError(null);
-    } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setGrokBusy(false);
-    }
-  }
-
-  function togglePinnedAccount(accountId: string) {
-    setPinnedAccounts((prev) => {
-      const next = new Set(prev);
-      if (next.has(accountId)) next.delete(accountId);
-      else next.add(accountId);
-      return next;
-    });
-  }
+  useRefreshSchedule(loading, providerList);
 
   useEffect(() => {
-    autoRefreshTickRef.current = async () => {
+    trayRefreshRef.current = async () => {
       if (loading) return;
-      for (const provider of refreshable) await provider.refreshAll();
+      await Promise.all(refreshable.map((provider) => provider.refreshAll()));
     };
   });
 
@@ -1434,12 +1142,12 @@ export function App() {
     let stopListening: (() => void) | undefined;
 
     void listenForTrayRefresh(() => {
-      if (autoRefreshRunningRef.current) return;
+      if (trayRefreshRunningRef.current) return;
 
-      autoRefreshRunningRef.current = true;
+      trayRefreshRunningRef.current = true;
       setTrayRefreshing(true);
-      void autoRefreshTickRef.current().finally(() => {
-        autoRefreshRunningRef.current = false;
+      void trayRefreshRef.current().finally(() => {
+        trayRefreshRunningRef.current = false;
         setTrayRefreshing(false);
       });
     }).then((unlisten) => {
@@ -1463,22 +1171,6 @@ export function App() {
       console.error('Could not update tray usage:', error);
     });
   }, [trayUsageRows, trayRefreshing, accountStatus, loading]);
-
-  useEffect(() => {
-    if (loading || !autoRefreshEnabled) return undefined;
-
-    const intervalMs = clampAutoRefreshIntervalSeconds(autoRefreshIntervalSeconds) * 1000;
-    const timer = window.setInterval(() => {
-      if (autoRefreshRunningRef.current) return;
-
-      autoRefreshRunningRef.current = true;
-      void autoRefreshTickRef.current().finally(() => {
-        autoRefreshRunningRef.current = false;
-      });
-    }, intervalMs);
-
-    return () => window.clearInterval(timer);
-  }, [loading, autoRefreshEnabled, autoRefreshIntervalSeconds]);
 
   useEffect(() => {
     if (!notificationsEnabled || !notificationCheckActiveRef.current) return;
@@ -1597,6 +1289,51 @@ export function App() {
     URL.revokeObjectURL(url);
   }
 
+  // Both screens use the same card, settings and per-account request guards.
+  function renderCards(key: ProviderKey, dashboardMode: boolean) {
+    function cards<T extends QuotaAccount>(
+      provider: { accounts: T[]; cardActions: (account: T) => UsageCardActions },
+      render: (account: T, actions: UsageCardActions) => ReactNode,
+    ) {
+      return provider.accounts.flatMap((account) => {
+        const actions = provider.cardActions(account);
+        if (dashboardMode && !actions.pinned) return [];
+        return [render(account, { ...actions, dashboardMode })];
+      });
+    }
+
+    switch (key) {
+      case 'githubCopilot':
+        return cards(copilot, (account, actions) => <CopilotUsageCard key={account.id} account={account} {...actions} />);
+      case 'codex':
+        return cards(codex, (account, actions) => (
+          <CodexUsageCard key={account.id} account={account} {...actions} onReauthenticate={startCodexAuth} />
+        ));
+      case 'antigravity':
+        return cards(antigravity, (account, actions) => <AntigravityUsageCard key={account.id} account={account} {...actions} />);
+      case 'claude': {
+        const duplicates = getDuplicateEmailIds(claude.accounts);
+        return cards(claude, (account, actions) => (
+          <ClaudeUsageCard key={account.id} account={account} {...actions}
+            showOrganization={duplicates.has(account.id)} onReauthenticate={startClaudeAuth} />
+        ));
+      }
+      case 'kiro':
+        return cards(kiro, (account, actions) => <KiroUsageCard key={account.id} account={account} {...actions} />);
+      case 'cursor':
+        return cards(cursor, (account, actions) => <CursorUsageCard key={account.id} account={account} {...actions} />);
+      case 'grok': {
+        const duplicates = getDuplicateEmailIds(grok.accounts);
+        return cards(grok, (account, actions) => (
+          <GrokUsageCard key={account.id} account={account} {...actions}
+            showOrganization={duplicates.has(account.id)} onReauthenticate={startGrokAuth} />
+        ));
+      }
+      case 'opencodeGo':
+        return cards(openCodeGo, (account, actions) => <OpenCodeGoUsageCard key={account.id} account={account} {...actions} />);
+    }
+  }
+
   return (
     <UsageDisplayContext.Provider value={usageDisplayMode}>
       <main className={`app-shell ${sidebarCollapsed ? 'app-shell--sidebar-collapsed' : ''}`}>
@@ -1666,68 +1403,11 @@ export function App() {
               onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
               refreshDisabled={refreshable.length === 0}
               providerOrder={connectedProviderOrder}
-              pinnedAccounts={pinnedAccounts}
               hiddenProviders={hiddenProviders}
-              onTogglePinnedAccount={togglePinnedAccount}
-              copilotAccounts={copilot.accounts}
-              codexAccounts={codex.accounts}
-              antigravityAccounts={antigravity.accounts}
-              claudeAccounts={claude.accounts}
-              kiroAccounts={kiro.accounts}
-              cursorAccounts={cursor.accounts}
-              grokAccounts={grok.accounts}
-              openCodeGoAccounts={openCodeGo.accounts}
-              copilotBusy={copilot.busy}
-              codexBusy={codex.busy}
-              antigravityBusy={antigravity.busy}
-              claudeBusy={claude.busy}
-              kiroBusy={kiro.busy}
-              cursorBusy={cursor.busy}
-              grokBusy={grok.busy}
-              openCodeGoBusy={openCodeGo.busy}
-              copilotError={copilot.error}
-              codexError={codex.error}
-              antigravityError={antigravity.error}
-              claudeError={claude.error}
-              kiroError={kiro.error}
-              cursorError={cursor.error}
-              grokError={grok.error}
-              openCodeGoError={openCodeGo.error}
-              onRefreshAllCopilot={copilot.refreshAll}
-              onRefreshCopilotAccount={refreshCopilotAccount}
-              onRemoveCopilotAccount={removeCopilotAccount}
-              onRefreshAllCodex={codex.refreshAll}
-              onRefreshCodexAccount={refreshCodex}
-              onRemoveCodexAccount={removeCodexAccount}
-              onReauthenticateCodex={startCodexAuth}
-              onRefreshAllAntigravity={antigravity.refreshAll}
-              onRefreshAntigravityAccount={refreshAntigravity}
-              onRemoveAntigravityAccount={removeAntigravityAccount}
-              onRefreshAllClaude={claude.refreshAll}
-              onRefreshClaudeAccount={refreshClaude}
-              onRemoveClaudeAccount={removeClaudeAccount}
-              onReauthenticateClaude={startClaudeAuth}
-              onRefreshAllKiro={kiro.refreshAll}
-              onRefreshKiroAccount={refreshKiro}
-              onRemoveKiroAccount={removeKiroAccount}
-              onRefreshAllCursor={cursor.refreshAll}
-              onRefreshCursorAccount={refreshCursor}
-              onRemoveCursorAccount={removeCursorAccount}
-              onRefreshAllGrok={grok.refreshAll}
-              onRefreshGrokAccount={refreshGrok}
-              onRemoveGrokAccount={removeGrokAccount}
-              onReauthenticateGrok={startGrokAuth}
-              onRefreshAllOpenCodeGo={openCodeGo.refreshAll}
-              onRemoveOpenCodeGoAccount={removeOpenCodeGoAccount}
+              providers={providers}
+              renderCards={(key) => renderCards(key, true)}
               onOpenIntegrations={() => setView('integrations')}
-              onOpenCopilotAccounts={() => setView('github-copilot-accounts')}
-              onOpenCodexAccounts={() => setView('codex-accounts')}
-              onOpenAntigravityAccounts={() => setView('antigravity-accounts')}
-              onOpenClaudeAccounts={() => setView('claude-accounts')}
-              onOpenKiroAccounts={() => setView('kiro-accounts')}
-              onOpenCursorAccounts={() => setView('cursor-accounts')}
-              onOpenGrokAccounts={() => setView('grok-accounts')}
-              onOpenOpenCodeGoAccounts={() => setView('opencode-go-accounts')}
+              onOpenAccounts={setView}
             />
           ) : view === 'settings' ? (
             <SettingsView
@@ -1735,14 +1415,10 @@ export function App() {
               connectedCount={connectedCount}
               themeMode={themeMode}
               usageDisplayMode={usageDisplayMode}
-              autoRefreshEnabled={autoRefreshEnabled}
-              autoRefreshIntervalSeconds={autoRefreshIntervalSeconds}
               providerOrder={connectedProviderOrder}
               hiddenProviders={hiddenProviders}
               onThemeModeChange={setThemeMode}
               onUsageDisplayModeChange={setUsageDisplayMode}
-              onAutoRefreshEnabledChange={setAutoRefreshEnabled}
-              onAutoRefreshIntervalSecondsChange={(value) => setAutoRefreshIntervalSeconds(clampAutoRefreshIntervalSeconds(value))}
               onMoveProvider={moveProvider}
               onToggleHiddenProvider={toggleHiddenProvider}
               onExportSafeAccountSummaries={exportSafeAccountSummaries}
@@ -1751,120 +1427,15 @@ export function App() {
               onNotificationsEnabledChange={handleNotificationsEnabledChange}
               onNotificationThresholdChange={(value) => setNotificationThreshold(clampNotificationThreshold(value))}
             />
-          ) : view === 'github-copilot-accounts' ? (
+          ) : view !== 'integrations' ? (
             <ProviderAccountsView
-              accounts={copilot.accounts}
-              busy={copilot.busy}
-              loadState={copilot}
-              error={copilot.error}
-              pinnedAccounts={pinnedAccounts}
+              providerKey={view}
+              provider={providers[view]}
               onBack={() => setView('dashboard')}
               onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={copilot.refreshAll}
-              onRefreshAccount={refreshCopilotAccount}
-              onRemoveAccount={removeCopilotAccount}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'codex-accounts' ? (
-            <CodexAccountsView
-              accounts={codex.accounts}
-              busy={codex.busy}
-              loadState={codex}
-              error={codex.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={codex.refreshAll}
-              onRefreshAccount={refreshCodex}
-              onRemoveAccount={removeCodexAccount}
-              onReauthenticate={startCodexAuth}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'antigravity-accounts' ? (
-            <AntigravityAccountsView
-              accounts={antigravity.accounts}
-              busy={antigravity.busy}
-              loadState={antigravity}
-              error={antigravity.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={antigravity.refreshAll}
-              onRefreshAccount={refreshAntigravity}
-              onRemoveAccount={removeAntigravityAccount}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'claude-accounts' ? (
-            <ClaudeAccountsView
-              accounts={claude.accounts}
-              busy={claude.busy}
-              loadState={claude}
-              error={claude.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={claude.refreshAll}
-              onRefreshAccount={refreshClaude}
-              onRemoveAccount={removeClaudeAccount}
-              onReauthenticate={startClaudeAuth}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'kiro-accounts' ? (
-            <KiroAccountsView
-              accounts={kiro.accounts}
-              busy={kiro.busy}
-              loadState={kiro}
-              error={kiro.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={kiro.refreshAll}
-              onRefreshAccount={refreshKiro}
-              onRemoveAccount={removeKiroAccount}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'cursor-accounts' ? (
-            <CursorAccountsView
-              accounts={cursor.accounts}
-              busy={cursor.busy}
-              loadState={cursor}
-              error={cursor.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={cursor.refreshAll}
-              onRefreshAccount={refreshCursor}
-              onRemoveAccount={removeCursorAccount}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'grok-accounts' ? (
-            <GrokAccountsView
-              accounts={grok.accounts}
-              busy={grok.busy}
-              loadState={grok}
-              error={grok.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={grok.refreshAll}
-              onRefreshAccount={refreshGrok}
-              onRemoveAccount={removeGrokAccount}
-              onReauthenticate={startGrokAuth}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
-          ) : view === 'opencode-go-accounts' ? (
-            <OpenCodeGoAccountsView
-              accounts={openCodeGo.accounts}
-              busy={openCodeGo.busy}
-              loadState={openCodeGo}
-              error={openCodeGo.error}
-              pinnedAccounts={pinnedAccounts}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-              onRefreshAll={openCodeGo.refreshAll}
-              onRemoveAccount={removeOpenCodeGoAccount}
-              onTogglePinnedAccount={togglePinnedAccount}
-            />
+            >
+              {renderCards(view, false)}
+            </ProviderAccountsView>
           ) : (
             <IntegrationsView
               loading={loading}
@@ -1948,14 +1519,10 @@ interface SettingsViewProps {
   connectedCount: number;
   themeMode: ThemeMode;
   usageDisplayMode: UsageDisplayMode;
-  autoRefreshEnabled: boolean;
-  autoRefreshIntervalSeconds: number;
   providerOrder: ProviderKey[];
   hiddenProviders: Set<ProviderKey>;
   onThemeModeChange: (mode: ThemeMode) => void;
   onUsageDisplayModeChange: (mode: UsageDisplayMode) => void;
-  onAutoRefreshEnabledChange: (enabled: boolean) => void;
-  onAutoRefreshIntervalSecondsChange: (seconds: number) => void;
   onMoveProvider: (provider: ProviderKey, direction: -1 | 1) => void;
   onToggleHiddenProvider: (provider: ProviderKey) => void;
   onExportSafeAccountSummaries: () => void;
@@ -1970,14 +1537,10 @@ function SettingsView({
   connectedCount,
   themeMode,
   usageDisplayMode,
-  autoRefreshEnabled,
-  autoRefreshIntervalSeconds,
   providerOrder,
   hiddenProviders,
   onThemeModeChange,
   onUsageDisplayModeChange,
-  onAutoRefreshEnabledChange,
-  onAutoRefreshIntervalSecondsChange,
   onMoveProvider,
   onToggleHiddenProvider,
   onExportSafeAccountSummaries,
@@ -2033,52 +1596,10 @@ function SettingsView({
                   />
                 </SettingsControlRow>
                 <div className="settings-hint">
-                  Pin accounts from any provider's accounts page to choose which appear on the dashboard.
+                  Accounts are pinned by default. Use View all accounts to unpin an account and pause auto refresh.
                 </div>
               </>
             )}
-          </div>
-        </article>
-
-        <article className="settings-section">
-          <div className="settings-section__header">
-            <div className="settings-section__icon">
-              <RefreshCcw size={18} />
-            </div>
-            <div>
-              <h2>Refresh</h2>
-              <p>Automatically refresh connected providers while Quota is open.</p>
-            </div>
-          </div>
-
-          <div className="settings-list">
-            <SettingsControlRow label="Auto refresh">
-              <label className="toggle-control">
-                <input
-                  type="checkbox"
-                  checked={autoRefreshEnabled}
-                  onChange={(event) => onAutoRefreshEnabledChange(event.currentTarget.checked)}
-                />
-                <span>{autoRefreshEnabled ? 'On' : 'Off'}</span>
-              </label>
-            </SettingsControlRow>
-            <SettingsControlRow label="Interval">
-              <label className="number-control">
-                <input
-                  type="number"
-                  min={MIN_AUTO_REFRESH_INTERVAL_SECONDS}
-                  max={MAX_AUTO_REFRESH_INTERVAL_SECONDS}
-                  step={30}
-                  value={autoRefreshIntervalSeconds}
-                  disabled={!autoRefreshEnabled}
-                  onChange={(event) => onAutoRefreshIntervalSecondsChange(Number(event.currentTarget.value))}
-                />
-                <span>seconds</span>
-              </label>
-            </SettingsControlRow>
-            <div className="settings-hint">
-              Default is 120 seconds. Shorter intervals can hit provider rate limits.
-            </div>
           </div>
         </article>
 
@@ -2358,157 +1879,32 @@ function ProviderSection({
   );
 }
 
+interface ProviderView extends ProviderLoadState {
+  accounts: QuotaAccount[];
+  refreshDisabled: boolean;
+  refreshAll: () => Promise<void>;
+  error: string | null;
+}
+
 interface DashboardViewProps {
   loading: boolean;
   failures: AccountLoadFailure[];
   onRefreshAll: () => void;
   refreshDisabled: boolean;
   providerOrder: ProviderKey[];
-  pinnedAccounts: Set<string>;
   hiddenProviders: Set<ProviderKey>;
-  onTogglePinnedAccount: (accountId: string) => void;
-  copilotAccounts: GitHubCopilotAccountSummary[];
-  codexAccounts: CodexAccountSummary[];
-  antigravityAccounts: AntigravityAccountSummary[];
-  claudeAccounts: ClaudeAccountSummary[];
-  kiroAccounts: KiroAccountSummary[];
-  cursorAccounts: CursorAccountSummary[];
-  grokAccounts: GrokAccountSummary[];
-  openCodeGoAccounts: OpenCodeGoAccountSummary[];
-  copilotBusy: boolean;
-  codexBusy: boolean;
-  antigravityBusy: boolean;
-  claudeBusy: boolean;
-  kiroBusy: boolean;
-  cursorBusy: boolean;
-  grokBusy: boolean;
-  openCodeGoBusy: boolean;
-  copilotError: string | null;
-  codexError: string | null;
-  antigravityError: string | null;
-  claudeError: string | null;
-  kiroError: string | null;
-  cursorError: string | null;
-  grokError: string | null;
-  openCodeGoError: string | null;
-  onRefreshAllCopilot: () => void;
-  onRefreshCopilotAccount: (accountId: string) => void;
-  onRemoveCopilotAccount: (accountId: string) => void;
-  onRefreshAllCodex: () => void;
-  onRefreshCodexAccount: (accountId: string) => void;
-  onRemoveCodexAccount: (accountId: string) => void;
-  onReauthenticateCodex: () => void;
-  onRefreshAllAntigravity: () => void;
-  onRefreshAntigravityAccount: (accountId: string) => void;
-  onRemoveAntigravityAccount: (accountId: string) => void;
-  onRefreshAllClaude: () => void;
-  onRefreshClaudeAccount: (accountId: string) => void;
-  onRemoveClaudeAccount: (accountId: string) => void;
-  onReauthenticateClaude: () => void;
-  onRefreshAllKiro: () => void;
-  onRefreshKiroAccount: (accountId: string) => void;
-  onRemoveKiroAccount: (accountId: string) => void;
-  onRefreshAllCursor: () => void;
-  onRefreshCursorAccount: (accountId: string) => void;
-  onRemoveCursorAccount: (accountId: string) => void;
-  onRefreshAllGrok: () => void;
-  onRefreshGrokAccount: (accountId: string) => void;
-  onRemoveGrokAccount: (accountId: string) => void;
-  onReauthenticateGrok: () => void;
-  onRefreshAllOpenCodeGo: () => void;
-  onRemoveOpenCodeGoAccount: (accountId: string) => void;
+  providers: Record<ProviderKey, ProviderView>;
+  renderCards: (key: ProviderKey) => ReactNode[];
   onOpenIntegrations: () => void;
-  onOpenCopilotAccounts: () => void;
-  onOpenCodexAccounts: () => void;
-  onOpenAntigravityAccounts: () => void;
-  onOpenClaudeAccounts: () => void;
-  onOpenKiroAccounts: () => void;
-  onOpenCursorAccounts: () => void;
-  onOpenGrokAccounts: () => void;
-  onOpenOpenCodeGoAccounts: () => void;
+  onOpenAccounts: (key: ProviderKey) => void;
 }
 
 function DashboardView({
-  loading,
-  failures,
-  onRefreshAll,
-  refreshDisabled,
-  providerOrder,
-  pinnedAccounts,
-  hiddenProviders,
-  onTogglePinnedAccount,
-  copilotAccounts,
-  codexAccounts,
-  antigravityAccounts,
-  claudeAccounts,
-  kiroAccounts,
-  cursorAccounts,
-  grokAccounts,
-  openCodeGoAccounts,
-  copilotBusy,
-  codexBusy,
-  antigravityBusy,
-  claudeBusy,
-  kiroBusy,
-  cursorBusy,
-  grokBusy,
-  openCodeGoBusy,
-  copilotError,
-  codexError,
-  antigravityError,
-  claudeError,
-  kiroError,
-  cursorError,
-  grokError,
-  openCodeGoError,
-  onRefreshAllCopilot,
-  onRefreshCopilotAccount,
-  onRemoveCopilotAccount,
-  onRefreshAllCodex,
-  onRefreshCodexAccount,
-  onRemoveCodexAccount,
-  onReauthenticateCodex,
-  onRefreshAllAntigravity,
-  onRefreshAntigravityAccount,
-  onRemoveAntigravityAccount,
-  onRefreshAllClaude,
-  onRefreshClaudeAccount,
-  onRemoveClaudeAccount,
-  onReauthenticateClaude,
-  onRefreshAllKiro,
-  onRefreshKiroAccount,
-  onRemoveKiroAccount,
-  onRefreshAllCursor,
-  onRefreshCursorAccount,
-  onRemoveCursorAccount,
-  onRefreshAllGrok,
-  onRefreshGrokAccount,
-  onRemoveGrokAccount,
-  onReauthenticateGrok,
-  onRefreshAllOpenCodeGo,
-  onRemoveOpenCodeGoAccount,
-  onOpenIntegrations,
-  onOpenCopilotAccounts,
-  onOpenCodexAccounts,
-  onOpenAntigravityAccounts,
-  onOpenClaudeAccounts,
-  onOpenKiroAccounts,
-  onOpenCursorAccounts,
-  onOpenGrokAccounts,
-  onOpenOpenCodeGoAccounts,
+  loading, failures, onRefreshAll, refreshDisabled, providerOrder, hiddenProviders,
+  providers, renderCards, onOpenIntegrations, onOpenAccounts,
 }: DashboardViewProps) {
   const showSpinner = useStartupSpinner(loading);
   const waiting = loading || showSpinner;
-  const duplicateClaudeIds = getDuplicateEmailIds(claudeAccounts);
-  const duplicateGrokIds = getDuplicateEmailIds(grokAccounts);
-  const visibleCopilotAccounts = getVisibleAccounts(copilotAccounts, pinnedAccounts);
-  const visibleCodexAccounts = getVisibleAccounts(codexAccounts, pinnedAccounts);
-  const visibleAntigravityAccounts = getVisibleAccounts(antigravityAccounts, pinnedAccounts);
-  const visibleClaudeAccounts = getVisibleAccounts(claudeAccounts, pinnedAccounts);
-  const visibleKiroAccounts = getVisibleAccounts(kiroAccounts, pinnedAccounts);
-  const visibleCursorAccounts = getVisibleAccounts(cursorAccounts, pinnedAccounts);
-  const visibleGrokAccounts = getVisibleAccounts(grokAccounts, pinnedAccounts);
-  const visibleOpenCodeGoAccounts = getVisibleAccounts(openCodeGoAccounts, pinnedAccounts);
   const [collapsedProviders, setCollapsedProviders] = useState<Set<ProviderKey>>(() => readStoredCollapsedProviders());
   const hasAccounts = providerOrder.length > 0;
 
@@ -2546,14 +1942,9 @@ function DashboardView({
         </>
       }
     >
-      {copilotError ? <p className="account-panel__error">{copilotError}</p> : null}
-      {codexError ? <p className="account-panel__error">{codexError}</p> : null}
-      {antigravityError ? <p className="account-panel__error">{antigravityError}</p> : null}
-      {claudeError ? <p className="account-panel__error">{claudeError}</p> : null}
-      {kiroError ? <p className="account-panel__error">{kiroError}</p> : null}
-      {cursorError ? <p className="account-panel__error">{cursorError}</p> : null}
-      {grokError ? <p className="account-panel__error">{grokError}</p> : null}
-      {openCodeGoError ? <p className="account-panel__error">{openCodeGoError}</p> : null}
+      {PROVIDERS.map(({ key }) => providers[key].error && (
+        <p key={key} className="account-panel__error">{providers[key].error}</p>
+      ))}
 
       {waiting && (
         <div role="status" aria-label="Loading accounts">
@@ -2574,706 +1965,80 @@ function DashboardView({
       )}
       {!waiting && hasAccounts && (
         <div className="dashboard-providers">
-          {isProviderVisible('githubCopilot') ? (
-            <ProviderSection
-              titleId="github-copilot-section-title"
-              iconSrc={GITHUB_COPILOT_ICON}
-              title="GitHub Copilot"
-              order={providerOrder.indexOf('githubCopilot')}
-              collapsed={collapsedProviders.has('githubCopilot')}
-              refreshDisabled={copilotBusy || copilotAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('githubCopilot')}
-              onRefresh={onRefreshAllCopilot}
-              onViewAllAccounts={onOpenCopilotAccounts}
-            >
-              {visibleCopilotAccounts.map((account) => (
-                <CopilotUsageCard
-                  key={account.id}
-                  account={account}
-                  busy={copilotBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshCopilotAccount(account.id)}
-                  onRemove={() => onRemoveCopilotAccount(account.id)}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('codex') ? (
-            <ProviderSection
-              titleId="codex-section-title"
-              iconSrc={CODEX_ICON}
-              title="Codex"
-              order={providerOrder.indexOf('codex')}
-              collapsed={collapsedProviders.has('codex')}
-              refreshDisabled={codexBusy || codexAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('codex')}
-              onRefresh={onRefreshAllCodex}
-              onViewAllAccounts={onOpenCodexAccounts}
-            >
-              {visibleCodexAccounts.map((account) => (
-                <CodexUsageCard
-                  key={account.id}
-                  account={account}
-                  busy={codexBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshCodexAccount(account.id)}
-                  onRemove={() => onRemoveCodexAccount(account.id)}
-                  onReauthenticate={onReauthenticateCodex}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('antigravity') ? (
-            <ProviderSection
-              titleId="antigravity-section-title"
-              iconSrc={ANTIGRAVITY_ICON}
-              title="Antigravity"
-              order={providerOrder.indexOf('antigravity')}
-              collapsed={collapsedProviders.has('antigravity')}
-              refreshDisabled={antigravityBusy || antigravityAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('antigravity')}
-              onRefresh={onRefreshAllAntigravity}
-              onViewAllAccounts={onOpenAntigravityAccounts}
-            >
-              {visibleAntigravityAccounts.map((account) => (
-                <AntigravityUsageCard
-                  key={account.id}
-                  account={account}
-                  busy={antigravityBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshAntigravityAccount(account.id)}
-                  onRemove={() => onRemoveAntigravityAccount(account.id)}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('claude') ? (
-            <ProviderSection
-              titleId="claude-section-title"
-              iconSrc={CLAUDE_ICON}
-              title="Claude"
-              order={providerOrder.indexOf('claude')}
-              collapsed={collapsedProviders.has('claude')}
-              refreshDisabled={claudeBusy || claudeAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('claude')}
-              onRefresh={onRefreshAllClaude}
-              onViewAllAccounts={onOpenClaudeAccounts}
-            >
-              {visibleClaudeAccounts.map((account) => (
-                <ClaudeUsageCard
-                  key={account.id}
-                  account={account}
-                  showOrganization={duplicateClaudeIds.has(account.id)}
-                  busy={claudeBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshClaudeAccount(account.id)}
-                  onRemove={() => onRemoveClaudeAccount(account.id)}
-                  onReauthenticate={onReauthenticateClaude}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('kiro') ? (
-            <ProviderSection
-              titleId="kiro-section-title"
-              iconSrc={KIRO_ICON}
-              title="Kiro"
-              order={providerOrder.indexOf('kiro')}
-              collapsed={collapsedProviders.has('kiro')}
-              refreshDisabled={kiroBusy || kiroAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('kiro')}
-              onRefresh={onRefreshAllKiro}
-              onViewAllAccounts={onOpenKiroAccounts}
-            >
-              {visibleKiroAccounts.map((account) => (
-                <KiroUsageCard
-                  key={account.id}
-                  account={account}
-                  busy={kiroBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshKiroAccount(account.id)}
-                  onRemove={() => onRemoveKiroAccount(account.id)}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('cursor') ? (
-            <ProviderSection
-              titleId="cursor-section-title"
-              iconSrc={CURSOR_ICON}
-              title="Cursor"
-              order={providerOrder.indexOf('cursor')}
-              collapsed={collapsedProviders.has('cursor')}
-              refreshDisabled={cursorBusy || cursorAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('cursor')}
-              onRefresh={onRefreshAllCursor}
-              onViewAllAccounts={onOpenCursorAccounts}
-            >
-              {visibleCursorAccounts.map((account) => (
-                <CursorUsageCard
-                  key={account.id}
-                  account={account}
-                  busy={cursorBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshCursorAccount(account.id)}
-                  onRemove={() => onRemoveCursorAccount(account.id)}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('grok') ? (
-            <ProviderSection
-              titleId="grok-section-title"
-              iconSrc={GROK_ICON}
-              title="Grok"
-              order={providerOrder.indexOf('grok')}
-              collapsed={collapsedProviders.has('grok')}
-              refreshDisabled={grokBusy || grokAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('grok')}
-              onRefresh={onRefreshAllGrok}
-              onViewAllAccounts={onOpenGrokAccounts}
-            >
-              {visibleGrokAccounts.map((account) => (
-                <GrokUsageCard
-                  key={account.id}
-                  account={account}
-                  showOrganization={duplicateGrokIds.has(account.id)}
-                  busy={grokBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRefresh={() => onRefreshGrokAccount(account.id)}
-                  onRemove={() => onRemoveGrokAccount(account.id)}
-                  onReauthenticate={onReauthenticateGrok}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
-
-          {isProviderVisible('opencodeGo') ? (
-            <ProviderSection
-              titleId="opencode-go-section-title"
-              iconSrc={OPENCODE_ICON}
-              title="OpenCode Go"
-              order={providerOrder.indexOf('opencodeGo')}
-              collapsed={collapsedProviders.has('opencodeGo')}
-              refreshDisabled={openCodeGoBusy || openCodeGoAccounts.length === 0}
-              onToggleCollapsed={() => toggleCollapsedProvider('opencodeGo')}
-              onRefresh={onRefreshAllOpenCodeGo}
-              onViewAllAccounts={onOpenOpenCodeGoAccounts}
-            >
-              {visibleOpenCodeGoAccounts.map((account) => (
-                <OpenCodeGoUsageCard
-                  key={account.id}
-                  account={account}
-                  busy={openCodeGoBusy}
-                  pinned={pinnedAccounts.has(account.id)}
-                  dashboardMode={true}
-                  onRemove={() => onRemoveOpenCodeGoAccount(account.id)}
-                  onTogglePin={() => onTogglePinnedAccount(account.id)}
-                />
-              ))}
-            </ProviderSection>
-          ) : null}
+          {PROVIDERS.filter(({ key }) => isProviderVisible(key)).map(({ key, name, iconPath }) => {
+            const provider = providers[key];
+            const cards = renderCards(key);
+            return (
+              <ProviderSection
+                key={key}
+                titleId={`${key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}-section-title`}
+                iconSrc={iconPath}
+                title={name}
+                order={providerOrder.indexOf(key)}
+                collapsed={collapsedProviders.has(key)}
+                refreshDisabled={provider.refreshDisabled}
+                onToggleCollapsed={() => toggleCollapsedProvider(key)}
+                onRefresh={provider.refreshAll}
+                onViewAllAccounts={() => onOpenAccounts(key)}
+              >
+                {cards.length ? cards : <p className="dashboard-grid__empty">No pinned accounts</p>}
+              </ProviderSection>
+            );
+          })}
         </div>
       )}
     </PageLayout>
   );
 }
 
+const EMPTY_ACCOUNTS: Record<ProviderKey, [string, string]> = {
+  githubCopilot: ['No GitHub Copilot accounts connected.', 'Connect Copilot and this page will show every authorized account.'],
+  codex: ['No Codex accounts imported.', 'Import your local Codex auth file and Quota will show usage windows here.'],
+  antigravity: ['No Antigravity accounts imported.', 'Import local Google/Gemini credentials and Quota will show Antigravity usage windows here.'],
+  claude: ['No Claude accounts connected.', 'Connect Claude Code OAuth and Quota will show usage windows here.'],
+  kiro: ['No Kiro accounts connected.', 'Connect Kiro and this page will show every authorized account.'],
+  grok: ['No Grok accounts connected.', 'Connect Grok and this page will show every authorized account.'],
+  opencodeGo: ['No OpenCode Go accounts connected.', 'Add an OpenCode Go API key and this page will show its usage.'],
+  cursor: ['No Cursor accounts connected.', 'Connect Cursor and this page will show every authorized account.'],
+};
+
 interface ProviderAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: GitHubCopilotAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
+  providerKey: ProviderKey;
+  provider: ProviderView;
   onBack: () => void;
   onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onTogglePinnedAccount: (accountId: string) => void;
+  children: ReactNode;
 }
 
 function ProviderAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onTogglePinnedAccount,
+  providerKey, provider, onBack, onOpenIntegrations, children,
 }: ProviderAccountsViewProps) {
+  const { name, iconPath } = PROVIDERS.find(({ key }) => key === providerKey)!;
+  const [title, description] = EMPTY_ACCOUNTS[providerKey];
   return (
     <AccountsPageLayout
-      loadState={loadState}
-      provider="GitHub Copilot"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
+      loadState={provider}
+      provider={name}
+      accountCount={provider.accounts.length}
+      busy={provider.refreshDisabled}
+      error={provider.error}
       onBack={onBack}
-      onRefreshAll={onRefreshAll}
+      onRefreshAll={provider.refreshAll}
       onOpenIntegrations={onOpenIntegrations}
     >
-      {accounts.length === 0 ? (
+      {provider.accounts.length === 0 ? (
         <div className="empty-state empty-state--large">
-          <BrandIcon src={GITHUB_COPILOT_ICON} alt="" size="large" />
-          <strong>No GitHub Copilot accounts connected.</strong>
-          <span>Connect Copilot and this page will show every authorized account.</span>
+          <BrandIcon src={iconPath} alt="" size="large" />
+          <strong>{title}</strong>
+          <span>{description}</span>
           <button type="button" className="button-primary" onClick={onOpenIntegrations}>
             <Plus size={15} />
             Open integrations
           </button>
         </div>
       ) : (
-        <section className="accounts-grid" aria-label="All GitHub Copilot accounts">
-          {accounts.map((account) => (
-            <CopilotUsageCard
-              key={account.id}
-              account={account}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
-  );
-}
-
-interface CodexAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: CodexAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onReauthenticate: () => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-function CodexAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onReauthenticate,
-  onTogglePinnedAccount,
-}: CodexAccountsViewProps) {
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="Codex"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={CODEX_ICON} alt="" size="large" />
-          <strong>No Codex accounts imported.</strong>
-          <span>Import your local Codex auth file and Quota will show usage windows here.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All Codex accounts">
-          {accounts.map((account) => (
-            <CodexUsageCard
-              key={account.id}
-              account={account}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onReauthenticate={onReauthenticate}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
-  );
-}
-
-interface AntigravityAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: AntigravityAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-function AntigravityAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onTogglePinnedAccount,
-}: AntigravityAccountsViewProps) {
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="Antigravity"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={ANTIGRAVITY_ICON} alt="" size="large" />
-          <strong>No Antigravity accounts imported.</strong>
-          <span>Import local Google/Gemini credentials and Quota will show Antigravity usage windows here.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All Antigravity accounts">
-          {accounts.map((account) => (
-            <AntigravityUsageCard
-              key={account.id}
-              account={account}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
-  );
-}
-
-interface ClaudeAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: ClaudeAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onReauthenticate: () => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-function ClaudeAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onReauthenticate,
-  onTogglePinnedAccount,
-}: ClaudeAccountsViewProps) {
-  const duplicateIds = getDuplicateEmailIds(accounts);
-
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="Claude"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={CLAUDE_ICON} alt="" size="large" />
-          <strong>No Claude accounts connected.</strong>
-          <span>Connect Claude Code OAuth and Quota will show usage windows here.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All Claude accounts">
-          {accounts.map((account) => (
-            <ClaudeUsageCard
-              key={account.id}
-              account={account}
-              showOrganization={duplicateIds.has(account.id)}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onReauthenticate={onReauthenticate}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
-  );
-}
-
-interface KiroAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: KiroAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-function KiroAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onTogglePinnedAccount,
-}: KiroAccountsViewProps) {
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="Kiro"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={KIRO_ICON} alt="" size="large" />
-          <strong>No Kiro accounts connected.</strong>
-          <span>Connect Kiro and this page will show every authorized account.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All Kiro accounts">
-          {accounts.map((account) => (
-            <KiroUsageCard
-              key={account.id}
-              account={account}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
-  );
-}
-
-interface GrokAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: GrokAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onReauthenticate: () => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-function GrokAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onReauthenticate,
-  onTogglePinnedAccount,
-}: GrokAccountsViewProps) {
-  const duplicateIds = getDuplicateEmailIds(accounts);
-
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="Grok"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={GROK_ICON} alt="" size="large" />
-          <strong>No Grok accounts connected.</strong>
-          <span>Connect Grok and this page will show every authorized account.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All Grok accounts">
-          {accounts.map((account) => (
-            <GrokUsageCard
-              key={account.id}
-              account={account}
-              showOrganization={duplicateIds.has(account.id)}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onReauthenticate={onReauthenticate}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
-  );
-}
-
-interface OpenCodeGoAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: OpenCodeGoAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRemoveAccount: (accountId: string) => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-function OpenCodeGoAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRemoveAccount,
-  onTogglePinnedAccount,
-}: OpenCodeGoAccountsViewProps) {
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="OpenCode Go"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={OPENCODE_ICON} alt="" size="large" />
-          <strong>No OpenCode Go accounts connected.</strong>
-          <span>Add an OpenCode Go API key and this page will show its usage.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All OpenCode Go accounts">
-          {accounts.map((account) => (
-            <OpenCodeGoUsageCard
-              key={account.id}
-              account={account}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
+        <section className="accounts-grid" aria-label={`All ${name} accounts`}>
+          {children}
         </section>
       )}
     </AccountsPageLayout>
@@ -3737,7 +2502,6 @@ function IntegrationsView({
 
 interface CopilotUsageCardProps extends UsageCardActions {
   account: GitHubCopilotAccountSummary;
-  onRefresh: () => void;
 }
 
 function CopilotUsageCard({ account, ...actions }: CopilotUsageCardProps) {
@@ -3788,7 +2552,6 @@ function CopilotUsageCard({ account, ...actions }: CopilotUsageCardProps) {
 
 interface CodexUsageCardProps extends UsageCardActions {
   account: CodexAccountSummary;
-  onRefresh: () => void;
   onReauthenticate: () => void;
 }
 
@@ -3845,7 +2608,6 @@ export function CodexUsageCard({ account, onReauthenticate, ...actions }: CodexU
 interface ClaudeUsageCardProps extends UsageCardActions {
   account: ClaudeAccountSummary;
   showOrganization: boolean;
-  onRefresh: () => void;
   onReauthenticate: () => void;
 }
 
@@ -3908,7 +2670,6 @@ function ClaudeUsageCard({ account, showOrganization, onReauthenticate, ...actio
 
 interface AntigravityUsageCardProps extends UsageCardActions {
   account: AntigravityAccountSummary;
-  onRefresh: () => void;
 }
 
 function AntigravityUsageCard({ account, ...actions }: AntigravityUsageCardProps) {
@@ -4036,7 +2797,6 @@ function OpenCodeGoUsageCard({ account, ...actions }: OpenCodeGoUsageCardProps) 
 
 interface KiroUsageCardProps extends UsageCardActions {
   account: KiroAccountSummary;
-  onRefresh: () => void;
 }
 
 function KiroUsageCard({ account, ...actions }: KiroUsageCardProps) {
@@ -4315,7 +3075,6 @@ function formatCursorResetDate(seconds?: number | null) {
 interface GrokUsageCardProps extends UsageCardActions {
   account: GrokAccountSummary;
   showOrganization: boolean;
-  onRefresh: () => void;
   onReauthenticate: () => void;
 }
 
@@ -4398,7 +3157,6 @@ function GrokUsageCard({ account, showOrganization, onReauthenticate, ...actions
 
 export interface CursorUsageCardProps extends UsageCardActions {
   account: CursorAccountSummary;
-  onRefresh: () => void;
 }
 
 export function CursorUsageCard({ account, ...actions }: CursorUsageCardProps) {
@@ -4439,72 +3197,5 @@ export function CursorUsageCard({ account, ...actions }: CursorUsageCardProps) {
 
       {account.quotaQueryLastError ? <p className="usage-card__error">{account.quotaQueryLastError}</p> : null}
     </article>
-  );
-}
-
-export interface CursorAccountsViewProps {
-  loadState: ProviderLoadState;
-  accounts: CursorAccountSummary[];
-  busy: boolean;
-  error: string | null;
-  pinnedAccounts: Set<string>;
-  onBack: () => void;
-  onOpenIntegrations: () => void;
-  onRefreshAll: () => void;
-  onRefreshAccount: (accountId: string) => void;
-  onRemoveAccount: (accountId: string) => void;
-  onTogglePinnedAccount: (accountId: string) => void;
-}
-
-export function CursorAccountsView({
-  loadState,
-  accounts,
-  busy,
-  error,
-  pinnedAccounts,
-  onBack,
-  onOpenIntegrations,
-  onRefreshAll,
-  onRefreshAccount,
-  onRemoveAccount,
-  onTogglePinnedAccount,
-}: CursorAccountsViewProps) {
-  return (
-    <AccountsPageLayout
-      loadState={loadState}
-      provider="Cursor"
-      accountCount={accounts.length}
-      busy={busy}
-      error={error}
-      onBack={onBack}
-      onRefreshAll={onRefreshAll}
-      onOpenIntegrations={onOpenIntegrations}
-    >
-      {accounts.length === 0 ? (
-        <div className="empty-state empty-state--large">
-          <BrandIcon src={CURSOR_ICON} alt="" size="large" />
-          <strong>No Cursor accounts connected.</strong>
-          <span>Connect Cursor and this page will show every authorized account.</span>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Open integrations
-          </button>
-        </div>
-      ) : (
-        <section className="accounts-grid" aria-label="All Cursor accounts">
-          {accounts.map((account) => (
-            <CursorUsageCard
-              key={account.id}
-              account={account}
-              busy={busy}
-              pinned={pinnedAccounts.has(account.id)}
-              onRefresh={() => onRefreshAccount(account.id)}
-              onRemove={() => onRemoveAccount(account.id)}
-              onTogglePin={() => onTogglePinnedAccount(account.id)}
-            />
-          ))}
-        </section>
-      )}
-    </AccountsPageLayout>
   );
 }

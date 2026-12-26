@@ -1,4 +1,5 @@
 use crate::accounts::{read_index, AccountList};
+use crate::refresh_http;
 use base64::Engine;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,8 @@ pub struct ClaudeAccountSummary {
     pub plan_type: Option<String>,
     pub quota: ClaudeQuotaSummary,
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
     pub quota_query_last_error_at: Option<i64>,
     pub requires_reauthentication: bool,
     pub usage_updated_at: Option<i64>,
@@ -494,9 +497,11 @@ async fn request_usage(access_token: &str) -> Result<Value, ClaudeUsageError> {
         .header(AUTHORIZATION, format!("Bearer {}", access_token))
         .header("anthropic-beta", CLAUDE_OAUTH_BETA_HEADER)
         .header(USER_AGENT, "quota")
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| ClaudeUsageError::Other(format!("Claude usage request failed: {}", err)))?;
+    refresh_http::check_rate_limit(&response).map_err(ClaudeUsageError::Other)?;
     let status = response.status();
     let body = response.text().await.map_err(|err| {
         ClaudeUsageError::Other(format!("Could not read Claude usage response: {}", err))
@@ -750,11 +755,13 @@ async fn refresh_access_token(
             "refresh_token": refresh_token,
             "client_id": CLAUDE_OAUTH_CLIENT_ID
         }))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| {
             ClaudeTokenRefreshError::Other(format!("Claude token refresh failed: {}", err))
         })?;
+    refresh_http::check_rate_limit(&response).map_err(ClaudeTokenRefreshError::Other)?;
     let status = response.status();
     let body = response.text().await.map_err(|err| {
         ClaudeTokenRefreshError::Other(format!(
@@ -1037,6 +1044,7 @@ impl StoredClaudeAccount {
             plan_type: self.plan_type.clone(),
             quota: self.quota.clone(),
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
             quota_query_last_error_at: self.quota_query_last_error_at,
             requires_reauthentication: self.requires_reauthentication,
             usage_updated_at: self.usage_updated_at,

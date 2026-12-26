@@ -88,19 +88,23 @@ for (const provider of ['claude', 'grok']) {
         { id: 'b', email: 'other@example.org', quota, organizationName: 'Second' },
         { id: 'c', email: 'DEV@EXAMPLE.ORG', quota, organizationName: 'Third' },
       ),
-    }, (win) => win.localStorage.setItem('quota.pinnedAccounts', '["a"]'));
+    }, (win) => win.localStorage.setItem(`quota.accounts.${provider}`, JSON.stringify({
+      b: { unpinned: true }, c: { unpinned: true },
+    })));
 
     const first = provider === 'grok' ? 'Team A' : 'First';
     assert.equal(headers(provider).length, 1);
     checkHeader(headers(provider)[0], 'dev@example.org', null, first);
-    await click('[aria-label="Unpin account from dashboard"]');
-    assert.equal(headers(provider).length, 2);
-    checkHeader(headers(provider)[0], 'dev@example.org', null, first);
-    checkHeader(headers(provider)[1], 'other@example.org');
+    assert.equal(document.querySelector('.usage-card__pin'), null);
     await click('.provider-section__actions .button-row button:last-child');
     checkHeader(headers()[0], 'dev@example.org', null, first);
     checkHeader(headers()[1], 'other@example.org');
     checkHeader(headers()[2], 'DEV@EXAMPLE.ORG', null, 'Third');
+    await click('[aria-label="Unpin account from dashboard"]');
+    await click('nav [aria-label="Dashboard"]');
+    assert.equal(headers(provider).length, 0);
+    assert.ok(document.querySelector('.dashboard-grid__empty'));
+    await click('.provider-section__actions .button-row button:last-child');
     await click('[aria-label="Pin account to dashboard"]');
     await click('nav [aria-label="Dashboard"]');
     assert.equal(headers(provider).length, 1);
@@ -111,12 +115,13 @@ for (const provider of ['claude', 'grok']) {
 test('card removal stays disabled during a provider refresh', async (t) => {
   const refresh = Promise.withResolvers();
   const accounts = list({ id: 'c', email: 'dev@example.org', quota: {} });
-  const { find, click } = await mount(t, {
-    list_codex_accounts: accounts,
-    refresh_all_codex_accounts: () => refresh.promise,
-  });
+  const responses = { list_codex_accounts: accounts };
+  const { find, click } = await mount(t, responses);
+  responses.refresh_codex_account = () => refresh.promise;
+  assert.equal(find('[aria-label="Remove Codex account"]'), null);
   await click('.provider-section__actions button');
+  await click('.provider-section__actions .button-row button:last-child');
   assert.ok(find('[aria-label="Remove Codex account"]').disabled);
-  await act(() => refresh.resolve(accounts()));
+  await act(() => refresh.resolve(accounts().accounts[0]));
   assert.ok(!find('[aria-label="Remove Codex account"]').disabled);
 });

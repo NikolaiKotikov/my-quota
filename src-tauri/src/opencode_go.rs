@@ -1,4 +1,5 @@
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -6,6 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+const REAUTHENTICATE: &str =
+    "OpenCode Go rejected this API key. Check the key in the OpenCode console.";
 const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "opencode_go_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "opencode_go_accounts.json";
@@ -70,6 +73,10 @@ pub struct OpenCodeGoAccountSummary {
     pub label: String,
     pub usage: OpenCodeGoUsage,
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
+    #[serde(default)]
+    pub requires_reauthentication: bool,
     pub quota_query_last_error_at: Option<i64>,
     pub usage_updated_at: Option<i64>,
     pub created_at: i64,
@@ -99,6 +106,9 @@ impl StoredOpenCodeGoAccount {
             label: self.label.clone(),
             usage: self.usage.clone(),
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
+            requires_reauthentication: self.quota_query_last_error.as_deref()
+                == Some(REAUTHENTICATE),
             quota_query_last_error_at: self.quota_query_last_error_at,
             usage_updated_at: self.usage_updated_at,
             created_at: self.created_at,
@@ -193,6 +203,7 @@ async fn fetch_usage(api_key: &str) -> Result<OpenCodeGoUsage, String> {
         .map_err(|_| {
             "Could not reach OpenCode Go. Check your connection and try again.".to_string()
         })?;
+    refresh_http::check_rate_limit(&response)?;
 
     let status = response.status();
     if !status.is_success() {
@@ -209,11 +220,8 @@ async fn fetch_usage(api_key: &str) -> Result<OpenCodeGoUsage, String> {
 /// A user-readable message for a failed usage request. Never includes the body.
 fn usage_error_message(status: u16) -> String {
     match status {
-        401 => {
-            "OpenCode Go rejected this API key. Check the key in the OpenCode console.".to_string()
-        }
+        401 => REAUTHENTICATE.to_string(),
         403 => "This API key has no OpenCode Go subscription.".to_string(),
-        429 => "OpenCode Go is rate limiting usage requests. Try again in a minute.".to_string(),
         _ => format!("OpenCode Go usage returned {}.", status),
     }
 }
@@ -430,7 +438,10 @@ async fn refresh_account_in(
             account.quota_query_last_error_at = Some(now_timestamp_ms());
         }
     }
-    upsert_account_in(storage_dir, account)
+    // A refresh never changes membership. Concurrent refreshes must not
+    // rewrite the shared provider index or its temporary file.
+    save_account_in(storage_dir, &account)?;
+    Ok(account.to_summary())
 }
 
 #[cfg(test)]

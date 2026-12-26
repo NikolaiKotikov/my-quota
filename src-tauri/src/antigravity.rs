@@ -1,5 +1,6 @@
 use base64::Engine;
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -9,6 +10,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+const REAUTHENTICATE: &str = "Antigravity authorization expired. Reconnect your account.";
 const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "antigravity_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "antigravity_accounts.json";
@@ -101,6 +103,10 @@ pub struct AntigravityAccountSummary {
     pub credits: Vec<AntigravityCreditInfo>,
     pub quota: AntigravityQuotaSummary,
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
+    #[serde(default)]
+    pub requires_reauthentication: bool,
     pub quota_query_last_error_at: Option<i64>,
     pub usage_updated_at: Option<i64>,
     pub status: Option<String>,
@@ -919,7 +925,7 @@ async fn ensure_access_token_valid(account: &mut StoredAntigravityAccount) -> Re
     let refresh_token = account
         .refresh_token
         .clone()
-        .ok_or_else(|| "Antigravity refresh token is missing.".to_string())?;
+        .ok_or_else(|| REAUTHENTICATE.to_string())?;
     let refreshed = refresh_access_token(&refresh_token).await?;
     account.access_token = refreshed
         .access_token
@@ -950,18 +956,23 @@ async fn refresh_access_token(refresh_token: &str) -> Result<TokenRefreshRespons
         .post(GOOGLE_TOKEN_ENDPOINT)
         .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
         .form(&params)
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| format!("Could not refresh Antigravity token: {}", err))?;
+    refresh_http::check_rate_limit(&response)?;
     let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|err| format!("Could not read Antigravity token response: {}", err))?;
+    if status == reqwest::StatusCode::UNAUTHORIZED || text.contains("invalid_grant") {
+        return Err(REAUTHENTICATE.to_string());
+    }
     if !status.is_success() {
         return Err(format!(
-            "Antigravity token refresh failed: status={} {}",
-            status, text
+            "Antigravity token refresh failed: status={}",
+            status
         ));
     }
     let parsed: TokenRefreshResponse = serde_json::from_str(&text)
@@ -979,6 +990,7 @@ async fn fetch_google_userinfo(access_token: &str) -> Option<GoogleUserInfo> {
     let response = reqwest::Client::new()
         .get(GOOGLE_USERINFO_ENDPOINT)
         .header(AUTHORIZATION, format!("Bearer {}", access_token))
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .ok()?;
@@ -1097,10 +1109,15 @@ async fn post_code_assist_json(
     }
     let response = request
         .json(payload)
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| format!("Antigravity quota request failed: {}", err))?;
+    refresh_http::check_rate_limit(&response)?;
     let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(REAUTHENTICATE.to_string());
+    }
     let text = response
         .text()
         .await
@@ -1417,6 +1434,9 @@ impl StoredAntigravityAccount {
             credits: self.credits.clone(),
             quota: self.quota.clone(),
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
+            requires_reauthentication: self.quota_query_last_error.as_deref()
+                == Some(REAUTHENTICATE),
             quota_query_last_error_at: self.quota_query_last_error_at,
             usage_updated_at: self.usage_updated_at,
             status: self.status.clone(),

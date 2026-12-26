@@ -14,6 +14,7 @@
       {
         "title": "Quota",
         "visible": false,
+        "backgroundThrottling": "disabled",
         "width": 1180,
         "height": 834,
         "minWidth": 920,

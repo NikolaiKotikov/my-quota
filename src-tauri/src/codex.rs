@@ -1,5 +1,6 @@
 use base64::Engine;
 use quota_core::accounts::{read_index, AccountList};
+use quota_core::refresh_http;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -99,6 +100,8 @@ pub struct CodexAccountSummary {
     pub organization_id: Option<String>,
     pub quota: CodexQuotaSummary,
     pub quota_query_last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
     pub quota_query_last_error_at: Option<i64>,
     pub requires_reauthentication: bool,
     pub usage_updated_at: Option<i64>,
@@ -806,33 +809,30 @@ fn upsert_token_response_in(
         .access_token
         .and_then(|value| normalize_optional(Some(value)))
         .ok_or_else(|| "Codex token response did not include an access_token".to_string())?;
-    let refresh_token = token_response
-        .refresh_token
-        .and_then(|value| normalize_optional(Some(value)))
-        .or_else(|| {
-            existing_account_id
-                .and_then(|account_id| load_account_in(storage_dir, account_id).ok())
-                .and_then(|account| account.tokens.and_then(|tokens| tokens.refresh_token))
-        });
-
-    let account = build_oauth_account(CodexAuthTokens {
+    let existing = existing_account_id
+        .map(|id| load_account_in(storage_dir, id))
+        .transpose()?;
+    let refresh_token = normalize_optional(token_response.refresh_token)
+        .or_else(|| existing.as_ref()?.tokens.as_ref()?.refresh_token.clone());
+    let mut account = build_oauth_account(CodexAuthTokens {
         id_token,
         access_token,
         refresh_token,
-        account_id: None,
+        account_id: existing.as_ref().and_then(|item| item.account_id.clone()),
     })?;
 
-    let account = if let Some(existing_account_id) = existing_account_id {
-        let existing = load_account_in(storage_dir, existing_account_id).ok();
-        if existing.as_ref().map(|existing| existing.id.as_str()) == Some(account.id.as_str()) {
-            account
-        } else {
-            account
-        }
-    } else {
-        account
-    };
-
+    if let Some(previous) = existing {
+        // Token rotation does not add an account. Retain the local identity, usage
+        // and settings even if optional claims disappear from the new token.
+        account.id = previous.id;
+        account.created_at = previous.created_at;
+        account.organization_id = account.organization_id.or(previous.organization_id);
+        account.plan = account.plan.or(previous.plan);
+        account.quota = previous.quota;
+        account.usage_updated_at = previous.usage_updated_at;
+        save_account_in(storage_dir, &account)?;
+        return Ok(account.to_summary());
+    }
     upsert_account_in(storage_dir, account)
 }
 
@@ -896,21 +896,21 @@ async fn refresh_account_in(
                 ),
                 Err(error) => {
                     let message = error.to_string();
-                    account.quota_query_last_error = Some(message.clone());
+                    account.quota_query_last_error = Some(message);
                     account.quota_query_last_error_at = Some(now_timestamp());
                     account.requires_reauthentication = false;
                     save_account_in(storage_dir, &account)?;
-                    Err(message)
+                    Ok(account.to_summary())
                 }
             }
         }
         Err(error) => {
             let message = error.to_string();
-            account.quota_query_last_error = Some(message.clone());
+            account.quota_query_last_error = Some(message);
             account.quota_query_last_error_at = Some(now_timestamp());
             account.requires_reauthentication = false;
             save_account_in(storage_dir, &account)?;
-            Err(message)
+            Ok(account.to_summary())
         }
     }
 }
@@ -946,6 +946,7 @@ async fn fetch_quota(
     let client = reqwest::Client::new();
     let mut request = client
         .get(CODEX_USAGE_ENDPOINT)
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .header(ACCEPT, "application/json")
         .header(AUTHORIZATION, format!("Bearer {}", token));
 
@@ -960,6 +961,7 @@ async fn fetch_quota(
     let response = request.send().await.map_err(|err| {
         CodexQuotaFetchError::Other(format!("Codex quota request failed: {}", err))
     })?;
+    refresh_http::check_rate_limit(&response).map_err(CodexQuotaFetchError::Other)?;
     let status = response.status();
     let body = response.text().await.map_err(|err| {
         CodexQuotaFetchError::Other(format!("Could not read Codex quota response: {}", err))
@@ -1008,11 +1010,13 @@ async fn request_token_refresh(
             ("client_id", CODEX_OAUTH_CLIENT_ID),
             ("refresh_token", refresh_token),
         ])
+        .timeout(refresh_http::REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|err| {
             CodexTokenRefreshError::Other(format!("Codex token refresh request failed: {}", err))
         })?;
+    refresh_http::check_rate_limit(&response).map_err(CodexTokenRefreshError::Other)?;
     let status = response.status();
     let body = response.text().await.map_err(|err| {
         CodexTokenRefreshError::Other(format!(
@@ -1195,6 +1199,7 @@ impl StoredCodexAccount {
             organization_id: self.organization_id.clone(),
             quota: self.quota.clone(),
             quota_query_last_error: self.quota_query_last_error.clone(),
+            retry_at_ms: refresh_http::retry_at_ms(self.quota_query_last_error.as_deref()),
             quota_query_last_error_at: self.quota_query_last_error_at,
             requires_reauthentication: self.requires_reauthentication,
             usage_updated_at: self.usage_updated_at,

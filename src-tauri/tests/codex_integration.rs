@@ -99,17 +99,28 @@ fn applies_codex_refresh_response_and_preserves_existing_refresh_token_when_omit
     .expect("write auth");
     let imported = import_codex_from_auth_dir_for_test(&auth_dir, &storage_dir).expect("import");
 
+    // Refreshes can run concurrently with index changes for other accounts.
+    // Even when a refreshed token omits the organization claim, only the
+    // existing account file should change.
+    let index = storage_dir.join("codex_accounts.json");
+    let original_index = fs::read_to_string(&index).unwrap() + "\n";
+    fs::write(&index, &original_index).unwrap();
+
     let refreshed = apply_codex_token_response_for_test(
         &storage_dir,
         &imported.id,
         &json!({
-            "id_token": codex_id_token("sizzlebop@example.com", "pro", "acc_123", "org_123"),
+            "id_token": codex_id_token("sizzlebop@example.com", "pro", "acc_123", ""),
             "access_token": "new-access-token"
         }),
     )
     .expect("apply token response");
 
     assert_eq!(refreshed.plan, Some("pro".to_string()));
+
+    assert_eq!(refreshed.id, imported.id);
+    assert_eq!(refreshed.organization_id.as_deref(), Some("org_123"));
+    assert_eq!(fs::read_to_string(index).unwrap(), original_index);
 
     let raw_account = fs::read_to_string(
         storage_dir
