@@ -1,13 +1,18 @@
 use crate::startup_window::AppearanceReady;
+use gtk::{
+    cairo,
+    prelude::{GtkWindowExt, WidgetExt},
+};
 use serde::Deserialize;
 use std::sync::Mutex;
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     App, AppHandle, Emitter, Manager, State, Wry,
 };
 
 const REFRESH_MENU_ID: &str = "refresh-usage";
+const CLICK_THROUGH_MENU_ID: &str = "click-through";
 const SHOW_MENU_ID: &str = "show";
 const QUIT_MENU_ID: &str = "quit";
 const USAGE_MENU_ID_PREFIX: &str = "usage-";
@@ -16,6 +21,8 @@ const MAX_ROW_CHARACTERS: usize = 140;
 
 pub struct TrayMenuState {
     menu: Menu<Wry>,
+    refresh: MenuItem<Wry>,
+    click_through: CheckMenuItem<Wry>,
     update_lock: Mutex<()>,
 }
 
@@ -51,11 +58,36 @@ struct NormalizedRows {
     hidden_count: usize,
 }
 
-pub fn setup(app: &mut App) -> tauri::Result<()> {
-    let menu = Menu::new(app)?;
-    rebuild_menu(
-        app.handle(),
-        &menu,
+fn build_menu(app: &AppHandle, window: &gtk::ApplicationWindow) -> tauri::Result<TrayMenuState> {
+    let refresh = MenuItem::with_id(app, REFRESH_MENU_ID, "Refresh usage", false, None::<&str>)?;
+    let click_through = CheckMenuItem::with_id(
+        app,
+        CLICK_THROUGH_MENU_ID,
+        "Click-through",
+        window.display().supports_input_shapes(),
+        false,
+        None::<&str>,
+    )?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &refresh,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::separator(app)?,
+            &click_through,
+            &MenuItem::with_id(app, SHOW_MENU_ID, "Show Quota", true, None::<&str>)?,
+            &MenuItem::with_id(app, QUIT_MENU_ID, "Quit Quota", true, None::<&str>)?,
+        ],
+    )?;
+    let state = TrayMenuState {
+        menu,
+        refresh,
+        click_through,
+        update_lock: Mutex::new(()),
+    };
+    update_usage(
+        app,
+        &state,
         &TrayMenuSnapshot {
             rows: Vec::new(),
             refreshing: false,
@@ -63,13 +95,33 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         },
     )?;
 
-    let mut tray_builder = TrayIconBuilder::with_id("quota-main")
-        .menu(&menu)
+    // Wayland creates a new surface after the window has been hidden.
+    let toggle = state.click_through.clone();
+    window.connect_map(move |window| apply_click_through(window, &toggle));
+    Ok(state)
+}
+
+pub fn setup(app: &mut App) -> tauri::Result<()> {
+    let main = app
+        .get_webview_window("main")
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let state = build_menu(app.handle(), &main.gtk_window()?)?;
+    TrayIconBuilder::with_id("quota-main")
+        .icon(tauri::include_image!("icons/tray.png"))
+        .menu(&state.menu)
         .tooltip("Quota")
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             REFRESH_MENU_ID => {
                 let _ = app.emit("tray-refresh-requested", ());
+            }
+            CLICK_THROUGH_MENU_ID => {
+                let toggle = &app.state::<TrayMenuState>().click_through;
+                if let Ok(window) = main.gtk_window() {
+                    apply_click_through(&window, toggle);
+                } else if let Ok(enabled) = toggle.is_checked() {
+                    let _ = toggle.set_checked(!enabled);
+                }
             }
             SHOW_MENU_ID => show_main_window(app),
             QUIT_MENU_ID => app.exit(0),
@@ -85,17 +137,9 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
             {
                 show_main_window(tray.app_handle());
             }
-        });
-
-    if let Some(icon) = app.default_window_icon() {
-        tray_builder = tray_builder.icon(icon.clone());
-    }
-
-    tray_builder.build(app)?;
-    app.manage(TrayMenuState {
-        menu,
-        update_lock: Mutex::new(()),
-    });
+        })
+        .build(app)?;
+    app.manage(state);
 
     Ok(())
 }
@@ -111,89 +155,82 @@ pub fn update_tray_menu(
         .lock()
         .map_err(|_| "Tray menu update lock is unavailable.".to_string())?;
 
-    rebuild_menu(&app, &state.menu, &snapshot).map_err(|error| error.to_string())
+    update_usage(&app, &state, &snapshot).map_err(|error| error.to_string())
+}
+
+fn apply_click_through(window: &gtk::ApplicationWindow, toggle: &CheckMenuItem<Wry>) {
+    let Ok(enabled) = toggle.is_checked() else {
+        return;
+    };
+    // GTK intersects this region with the frame, including the title bar.
+    // Removing it restores GTK's normal input area, excluding drop shadows.
+    window.input_shape_combine_region(enabled.then(cairo::Region::create).as_ref());
+    window.set_accept_focus(!enabled);
+    window.set_focus_on_map(!enabled);
+    // Wayland commits the input region on the next frame. Request one even when idle.
+    window.queue_draw();
 }
 
 pub(crate) fn show_main_window(app: &AppHandle) {
     // A second launch or tray click can arrive before the initial show.
-    // Startup will already open and focus the window once its background is ready.
+    // Startup will already open the window once its background is ready.
     if app.try_state::<AppearanceReady>().is_none() {
         return;
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
-        let _ = window.set_focus();
+        let toggle = &app.state::<TrayMenuState>().click_through;
+        if matches!(toggle.is_checked(), Ok(false)) {
+            let _ = window.set_focus();
+        }
     }
 }
 
-fn rebuild_menu(
+fn update_usage(
     app: &AppHandle,
-    menu: &Menu<Wry>,
+    state: &TrayMenuState,
     snapshot: &TrayMenuSnapshot,
 ) -> tauri::Result<()> {
-    while !menu.items()?.is_empty() {
-        menu.remove_at(0)?;
-    }
+    state.refresh.set_text(if snapshot.refreshing {
+        "Refreshing usage..."
+    } else {
+        "Refresh usage"
+    })?;
+    state
+        .refresh
+        .set_enabled(!snapshot.refreshing && snapshot.account_status != AccountStatus::Loading)?;
 
-    let refresh = MenuItem::with_id(
-        app,
-        REFRESH_MENU_ID,
-        if snapshot.refreshing {
-            "Refreshing usage..."
-        } else {
-            "Refresh usage"
-        },
-        !snapshot.refreshing && snapshot.account_status != AccountStatus::Loading,
-        None::<&str>,
-    )?;
-    menu.append(&refresh)?;
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    // Keep the native checkbox attached and usable throughout usage updates.
+    for item in state.menu.items()? {
+        if item.id().as_ref().starts_with(USAGE_MENU_ID_PREFIX) {
+            state.menu.remove(&item)?;
+        }
+    }
+    let mut position = 2; // After Refresh usage and the first separator.
+    let mut insert = |id: &str, text: &str| -> tauri::Result<()> {
+        let item = MenuItem::with_id(app, id, text, true, None::<&str>)?;
+        state.menu.insert(&item, position)?;
+        position += 1;
+        Ok(())
+    };
 
     let normalized = normalize_rows(&snapshot.rows);
     if let Some(message) = snapshot.account_status.message(normalized.rows.is_empty()) {
-        let status = MenuItem::with_id(app, "usage-status", message, true, None::<&str>)?;
-        menu.append(&status)?;
+        insert("usage-status", message)?;
     }
     if snapshot.account_status != AccountStatus::Loading {
         for (index, text) in normalized.rows.iter().enumerate() {
-            let item = MenuItem::with_id(
-                app,
-                format!("{USAGE_MENU_ID_PREFIX}{index}"),
-                text,
-                true,
-                None::<&str>,
-            )?;
-            menu.append(&item)?;
+            insert(&format!("{USAGE_MENU_ID_PREFIX}{index}"), text)?;
         }
 
         if normalized.hidden_count > 0 {
-            let more = MenuItem::with_id(
-                app,
+            insert(
                 "usage-more",
-                format!("{} more accounts · Show Quota", normalized.hidden_count),
-                true,
-                None::<&str>,
+                &format!("{} more accounts · Show Quota", normalized.hidden_count),
             )?;
-            menu.append(&more)?;
         }
     }
-
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        SHOW_MENU_ID,
-        "Show Quota",
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        QUIT_MENU_ID,
-        "Quit Quota",
-        true,
-        None::<&str>,
-    )?)?;
 
     Ok(())
 }
@@ -228,6 +265,45 @@ fn normalize_row(row: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn click_through_survives_usage_updates_and_resets_with_a_new_menu() {
+        let app = tauri::Builder::default()
+            .any_thread()
+            .build(tauri::generate_context!())
+            .unwrap();
+        let window = gtk::ApplicationWindow::builder().build();
+        let state = build_menu(app.handle(), &window).unwrap();
+        assert!(!state.click_through.is_checked().unwrap());
+        state.click_through.set_checked(true).unwrap();
+        apply_click_through(&window, &state.click_through);
+        assert!(!window.is_visible());
+        assert!(!window.accepts_focus());
+        assert!(!window.gets_focus_on_map());
+
+        for account_status in [AccountStatus::Partial, AccountStatus::Ready] {
+            let snapshot = TrayMenuSnapshot {
+                rows: vec!["Codex".into(), "Cursor".into()],
+                refreshing: account_status == AccountStatus::Partial,
+                account_status,
+            };
+            update_usage(app.handle(), &state, &snapshot).unwrap();
+            let items = state.menu.items().unwrap();
+            let toggle = items[items.len() - 3].as_check_menuitem().unwrap();
+            assert_eq!(toggle.id(), state.click_through.id());
+            assert!(toggle.is_checked().unwrap());
+        }
+
+        let next = build_menu(app.handle(), &gtk::ApplicationWindow::builder().build()).unwrap();
+        assert!(!next.click_through.is_checked().unwrap());
+
+        state.click_through.set_checked(false).unwrap();
+        apply_click_through(&window, &state.click_through);
+        assert!(!window.is_visible());
+        assert!(window.accepts_focus());
+        assert!(window.gets_focus_on_map());
+    }
 
     #[test]
     fn only_an_empty_completed_load_shows_the_empty_message() {
