@@ -11,7 +11,7 @@ export const startupWindow = {
   size: { width: 1180, height: 834 },
   defaultSize: { width: 1180, height: 834 },
   limits: {
-    minimum: { width: 920, height: 620 },
+    minimum: { width: 640, height: 620 },
     maximum: { width: 1920, height: 1040 },
     canUseCurrentSize: true,
   },

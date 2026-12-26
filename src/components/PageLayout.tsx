@@ -1,23 +1,56 @@
 import { clsx } from 'clsx';
-import { ArrowLeft, Plus, RefreshCcw } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Grid2X2, Plus, RefreshCcw, Settings, type LucideIcon } from 'lucide-react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { AccountLoadWarning, type ProviderLoadState } from './AccountLoading';
+
+interface HeaderButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  icon: LucideIcon;
+}
+
+export function HeaderButton({ label, icon: Icon, className, ...props }: HeaderButtonProps) {
+  return (
+    <button
+      type="button"
+      className={clsx('header-button', className)}
+      aria-label={label}
+      {...props}
+    >
+      <Icon size={17} aria-hidden="true" />
+    </button>
+  );
+}
 
 interface PageLayoutProps {
   title: string;
-  actions?: ReactNode;
+  onDashboard?: () => void;
+  onSettings?: () => void;
+  onRefreshAll?: () => void;
+  refreshDisabled?: boolean;
+  onOpenIntegrations?: () => void;
   contentClassName?: string;
+  contentRef?: Ref<HTMLDivElement>;
   children: ReactNode;
 }
 
-export function PageLayout({ title, actions, contentClassName, children }: PageLayoutProps) {
+export function PageLayout({
+  title, onDashboard, onSettings, onRefreshAll, refreshDisabled, onOpenIntegrations,
+  contentClassName, contentRef, children,
+}: PageLayoutProps) {
   return (
     <>
       <header className="page-header">
         <h1>{title}</h1>
-        {actions && <div className="button-row">{actions}</div>}
+        {onRefreshAll && (
+          <HeaderButton label="Refresh all accounts" icon={RefreshCcw} onClick={onRefreshAll} disabled={refreshDisabled} />
+        )}
+        {onOpenIntegrations && (
+          <HeaderButton label="Add account" icon={Plus} className="button-primary" onClick={onOpenIntegrations} />
+        )}
+        {onSettings && <HeaderButton label="Settings" icon={Settings} onClick={onSettings} />}
+        {onDashboard && <HeaderButton label="Dashboard" icon={Grid2X2} onClick={onDashboard} />}
       </header>
-      <div className={clsx('page-stack', contentClassName)} role="region" aria-label={title} tabIndex={0}>
+      <div ref={contentRef} className={clsx('page-stack', contentClassName)} role="region" aria-label={title} tabIndex={0}>
         {children}
       </div>
     </>
@@ -26,11 +59,13 @@ export function PageLayout({ title, actions, contentClassName, children }: PageL
 
 interface AccountsPageLayoutProps {
   provider: string;
+  providerKey: string;
   loadState: ProviderLoadState;
   accountCount: number;
   busy: boolean;
   error: string | null;
-  onBack: () => void;
+  onDashboard: () => void;
+  onSettings: () => void;
   onRefreshAll: () => void;
   onOpenIntegrations: () => void;
   children: ReactNode;
@@ -38,11 +73,13 @@ interface AccountsPageLayoutProps {
 
 export function AccountsPageLayout({
   provider,
+  providerKey,
   loadState,
   accountCount,
   busy,
   error,
-  onBack,
+  onDashboard,
+  onSettings,
   onRefreshAll,
   onOpenIntegrations,
   children,
@@ -50,25 +87,14 @@ export function AccountsPageLayout({
   return (
     <PageLayout
       title={`${provider} Accounts`}
-      actions={
-        <>
-          <button type="button" onClick={onBack}>
-            <ArrowLeft size={15} />
-            Dashboard
-          </button>
-          <button type="button" onClick={onRefreshAll} disabled={busy || accountCount === 0}>
-            <RefreshCcw size={15} />
-            Refresh all
-          </button>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations}>
-            <Plus size={15} />
-            Add account
-          </button>
-        </>
-      }
+      onDashboard={onDashboard}
+      onSettings={onSettings}
+      onRefreshAll={onRefreshAll}
+      refreshDisabled={busy || accountCount === 0}
+      onOpenIntegrations={onOpenIntegrations}
     >
       {loadState.loadError && <AccountLoadWarning failures={[{ name: provider, provider: loadState }]} />}
-      {error ? <p className="account-panel__error">{error}</p> : null}
+      {error ? <p data-error={providerKey} role="alert" className="account-panel__error">{error}</p> : null}
       <section className="account-view-toolbar" aria-label={`${provider} account summary`}>
         <div>
           <span>{loadState.loadError ? 'Loaded accounts' : 'Total accounts'}</span>

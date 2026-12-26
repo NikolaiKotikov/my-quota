@@ -4,7 +4,7 @@ import { emit } from '@tauri-apps/api/event';
 import { act } from 'react';
 import { mount, startupWindow } from './mountApp.mjs';
 
-const settings = 'nav [aria-label="Settings"]';
+const settings = '.page-header [aria-label="Settings"]';
 const width = '[aria-label="Startup window width"]';
 const height = '[aria-label="Startup window height"]';
 const current = '.startup-window button:first-child';
@@ -35,7 +35,7 @@ test('Appearance saves only the edited dimension on Enter or blur, and accepts t
   await click(settings);
   const w = find(width);
   const h = find(height);
-  assert.deepEqual([w.min, w.max, h.min, h.max], ['920', '1920', '620', '1040']);
+  assert.deepEqual([w.min, w.max, h.min, h.max], ['640', '1920', '620', '1040']);
   await edit(w, '1');
   assert.equal(w.value, '1');
   await edit(w, '1320');

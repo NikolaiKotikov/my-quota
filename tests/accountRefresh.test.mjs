@@ -15,10 +15,10 @@ const toggle = '.refresh-popover [role="switch"]';
 const refresh = 'button[aria-label="Refresh Codex account"]';
 const pin = 'button[aria-label="Pin account to dashboard"]';
 const unpin = 'button[aria-label="Unpin account from dashboard"]';
-const viewAll = '.provider-section__actions .button-row button:last-child';
-const dashboard = 'nav [aria-label="Dashboard"]';
-const settings = 'nav [aria-label="Settings"]';
-const bulk = '.page-header button:first-child';
+const viewAll = '.provider-section__actions [aria-label="View all accounts"]';
+const dashboard = '.page-header [aria-label="Dashboard"]';
+const settings = '.page-header [aria-label="Settings"]';
+const bulk = '.page-header [aria-label="Refresh all accounts"]';
 
 test('absolute deadlines use seconds or milliseconds, prefer a newer attempt, and pause when required', () => {
   const ms = 1_798_000_000_000;
@@ -278,7 +278,7 @@ test('delete clears preferences only on success, re-adding starts pinned and dis
   responses.delete_codex_account = () => {};
   await click(remove);
   assert.equal(window.localStorage.getItem('quota.accounts.codex'), null);
-  await click('nav [aria-label="Integrations"]');
+  await click('.page-header [aria-label="Add account"]');
   const row = [...document.querySelectorAll('.integration-row')].find(el => el.querySelector('h2').textContent === 'Codex');
   await act(() => row.querySelector('button:last-child').click());
   await tick(1000);

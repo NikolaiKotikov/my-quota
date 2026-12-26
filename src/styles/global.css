@@ -15,7 +15,7 @@
   --surface-muted: rgba(23, 26, 29, 0.72);
   --surface-strong: rgba(30, 34, 38, 0.92);
   --surface-header: rgba(30, 34, 38, 0.88);
-  --surface-sidebar: rgba(17, 19, 21, 0.9);
+  --surface-page-header: rgba(17, 19, 21, 0.9);
   --button-bg: #111315;
   --code-bg: #101214;
   --bar-bg: #0f1113;
@@ -49,7 +49,7 @@
   --surface-muted: rgba(255, 255, 255, 0.78);
   --surface-strong: rgba(238, 243, 243, 0.95);
   --surface-header: rgba(232, 238, 238, 0.92);
-  --surface-sidebar: rgba(244, 247, 247, 0.9);
+  --surface-page-header: rgba(244, 247, 247, 0.9);
   --button-bg: #ffffff;
   --code-bg: #e9eeee;
   --bar-bg: #dfe7e7;
@@ -137,164 +137,81 @@ code {
 }
 
 .app-shell {
-  display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
-  height: 100vh;
-  transition: grid-template-columns 180ms ease;
-}
-
-.app-shell--sidebar-collapsed {
-  grid-template-columns: 72px minmax(0, 1fr);
-}
-
-.sidebar,
-.content {
+  --page-padding: 36px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 64px minmax(0, 1fr);
-  min-height: 0;
-}
-
-.sidebar,
-.page-header {
-  background: var(--surface-sidebar);
-  backdrop-filter: blur(14px);
-}
-
-.sidebar {
-  overflow: clip;
-  border-right: 1px solid var(--line-soft);
-}
-
-.sidebar-header,
-.page-header {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.sidebar-header {
-  gap: 12px;
-  padding: 0 14px;
-}
-
-.sidebar--collapsed .sidebar-header {
-  justify-content: center;
-  padding: 0;
-}
-
-.sidebar-title {
-  color: var(--text);
-  font-size: 1.12rem;
-  font-weight: 650;
-  line-height: 1.2;
-}
-
-.sidebar--collapsed .sidebar-title,
-.sidebar--collapsed .nav-list__label {
-  display: none;
-}
-
-.nav-list {
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  padding: 12px 14px 22px;
-}
-
-.sidebar--collapsed .nav-list {
-  justify-items: center;
-  padding: 12px 10px 18px;
-}
-
-.nav-list__item {
-  justify-content: flex-start;
-  width: 100%;
-  min-height: 42px;
-  border-color: transparent;
-  color: var(--muted);
-  padding: 11px 13px;
-  font-size: 0.9rem;
-}
-
-.nav-list__item:hover,
-.nav-list__item--active {
-  border-color: var(--line);
-  background: var(--panel);
-  color: var(--text);
-}
-
-.sidebar--collapsed .nav-list__item {
-  justify-content: center;
-  width: 42px;
-  min-height: 42px;
-  padding: 0;
-}
-
-.sidebar-toggle {
-  width: auto;
-  min-width: 42px;
-  min-height: 42px;
-  justify-content: flex-start;
-  padding: 0 13px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text);
-}
-
-.sidebar--collapsed .sidebar-toggle {
-  width: 42px;
-  min-width: 42px;
-  justify-content: center;
-  padding: 0;
-}
-
-.sidebar-toggle:hover {
-  border-color: transparent;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.sidebar-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--muted);
-  padding: 15px;
-  font-size: 0.86rem;
-  line-height: 1.45;
-}
-
-.content {
-  --page-padding: 36px;
+  height: 100vh;
 }
 
 .page-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 18px;
   overflow: auto;
+  scroll-padding-block: 16px;
   padding: 24px var(--page-padding) 36px;
 }
 
 .page-header {
-  justify-content: space-between;
-  gap: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 0 var(--page-padding);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-page-header);
+  backdrop-filter: blur(14px);
+  z-index: 1;
 }
 
 .page-header h1 {
+  flex: 1;
   margin: 0;
   font-size: 1.25rem;
   line-height: 1.1;
 }
 
-.page-header .button-row {
+.header-button {
+  position: relative;
   flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.header-button:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+}
+
+/* WebKit can retain the previous page's native tooltip under a stationary pointer. */
+.header-button::after {
+  content: attr(aria-label);
+  visibility: hidden;
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  right: 0;
+  white-space: nowrap;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.header-button:hover::after {
+  visibility: visible;
+  transition: visibility 0s 400ms;
+}
+
+.header-button:focus-visible::after {
+  visibility: visible;
+  transition: none;
 }
 
 .button-row {
@@ -344,7 +261,8 @@ code {
 
 .provider-section {
   display: grid;
-  overflow: hidden;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface-muted);
@@ -352,6 +270,7 @@ code {
 
 .dashboard-providers {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -362,25 +281,34 @@ code {
   gap: 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-header);
+  border-radius: var(--radius) var(--radius) 0 0;
   padding: 8px 14px;
 }
 
 .provider-section--collapsed .provider-section__header {
+  border-radius: var(--radius);
   border-bottom: 0;
 }
 
 .provider-section__actions {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.provider-section__toggle {
+.provider-section__actions .header-button {
+  position: static;
   width: 34px;
-  min-width: 34px;
-  padding: 0;
-  flex-shrink: 0;
+  height: 34px;
+}
+
+/* Keep the hint inside the row even at the bottom of the scroll area. */
+.provider-section__actions .header-button::after {
+  top: 50%;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
 }
 
 .provider-section__toggle svg {
@@ -402,9 +330,16 @@ code {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 10px;
+}
+
+/* Two 420px cards, a 10px gap and 10px padding on either side. */
+@container (min-width: 870px) {
+  .dashboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .dashboard-grid > .usage-card:only-child {
@@ -466,6 +401,7 @@ code {
 }
 
 .usage-card__error {
+  overflow-wrap: anywhere;
   border: 1px solid rgba(255, 95, 102, 0.22);
   border-radius: var(--radius);
   background: rgba(255, 95, 102, 0.06);
@@ -476,6 +412,8 @@ code {
 
 .reauthentication-alert {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -495,9 +433,13 @@ code {
   color: var(--text);
 }
 
+.reauthentication-alert > div {
+  flex: 1 1 180px;
+}
+
 .reauthentication-alert button {
   flex: 0 0 auto;
-  white-space: nowrap;
+  max-width: 100%;
 }
 
 .usage-card--codex {
@@ -512,20 +454,6 @@ code {
 
 .usage-card--codex .usage-metric--credits {
   margin-top: auto;
-}
-
-.usage-card--codex .reauthentication-alert {
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-
-.usage-card--codex .reauthentication-alert > div {
-  flex: 1 1 180px;
-}
-
-.usage-card--codex .reauthentication-alert button {
-  max-width: 100%;
-  white-space: normal;
 }
 
 .usage-card__actions {
@@ -808,6 +736,7 @@ code {
 }
 
 .account-panel__error {
+  overflow-wrap: anywhere;
   margin: 0;
   border: 1px solid rgba(255, 95, 102, 0.28);
   border-radius: var(--radius);
@@ -1192,7 +1121,7 @@ code {
 
 .accounts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
   gap: 14px;
 }
 
@@ -1207,6 +1136,11 @@ code {
   gap: 14px;
   align-items: center;
   padding: 14px;
+}
+
+.integration-row--highlighted {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .integration-row__icon {
@@ -1254,14 +1188,6 @@ code {
 }
 
 @media (max-width: 1040px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .accounts-grid {
-    grid-template-columns: 1fr;
-  }
-
   .settings-grid {
     grid-template-columns: 1fr;
   }
@@ -1272,22 +1198,12 @@ code {
 }
 
 @media (max-width: 720px) {
-  .content {
+  .app-shell {
     --page-padding: 16px;
   }
 
   .page-stack {
     padding-bottom: 34px;
-  }
-
-  .provider-section__header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .provider-section__actions {
-    width: 100%;
-    justify-content: space-between;
   }
 
   .settings-row,

@@ -338,7 +338,7 @@ mod tests {
 
     fn normal_limits() -> Limits {
         Limits {
-            minimum: Size::new(920, 620),
+            minimum: Size::new(640, 620),
             maximum: Size::new(1280, 720),
             can_use_current_size: true,
             frame: PhysicalSize::default(),
@@ -379,7 +379,7 @@ mod tests {
     fn an_edit_rounds_and_limits_only_the_requested_axis() {
         let saved = Size::new(1600, 1000);
         let edit = |change| normal_limits().apply(saved, change, None).unwrap().unwrap();
-        assert_eq!(edit(Change::Width(-20.0)), Size::new(920, 1000));
+        assert_eq!(edit(Change::Width(-20.0)), Size::new(640, 1000));
         assert_eq!(edit(Change::Width(1001.6)), Size::new(1002, 1000));
         assert_eq!(edit(Change::Height(9999.0)), Size::new(1600, 720));
     }

@@ -61,19 +61,19 @@ test('navigation stays available while counts, account actions and export wait f
   const last = Promise.withResolvers();
   const { find, click, tick } = await mount(t, { list_cursor_accounts: () => last.promise });
   await tick(150);
-  await click('nav [aria-label="Integrations"]');
+  await click('.page-header [aria-label="Add account"]');
   assert.equal(find('.integration-list button:enabled'), null);
   assert.equal(document.querySelectorAll('.integration-row span').length, 8);
   for (const status of document.querySelectorAll('.integration-row span')) {
     assert.equal(status.textContent, 'Loading…');
   }
-  await click('nav [aria-label="Settings"]');
+  await click('.page-header [aria-label="Settings"]');
   assert.ok(find('.settings-action button').disabled);
   assert.equal(find('.settings-action span').textContent, 'Loading…');
   await act(() => last.resolve(empty));
   assert.ok(!find('.settings-action button').disabled);
   assert.match(find('.settings-action span').textContent, /0 connected/);
-  await click('nav [aria-label="Dashboard"]');
+  await click('.page-header [aria-label="Dashboard"]');
   assert.ok(find('.empty-state'));
 });
 
@@ -87,10 +87,10 @@ test('partial reads keep cards and allow export, retry only re-reads failed prov
   assert.match(find(warning).textContent, /Codex.*1 account file.*Claude.*Index not readable/);
   assert.ok(find(card));
   assert.equal(tray.at(-1).accountStatus, 'partial');
-  await click('nav [aria-label="Settings"]');
+  await click('.page-header [aria-label="Settings"]');
   assert.ok(find('.export-warning'));
   assert.equal(find('.settings-action button').disabled, false);
-  await click('nav [aria-label="Dashboard"]');
+  await click('.page-header [aria-label="Dashboard"]');
   responses.list_codex_accounts = () => retry.promise;
   responses.list_claude_accounts = () => empty;
   const beforeRetry = commands.length;
@@ -120,7 +120,7 @@ test('an ordinary refresh keeps visible cards, including when the index read fai
   const responses = { list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }) };
   const { find, click, tick, commands } = await mount(t, responses);
   responses.list_codex_accounts = () => refresh.promise;
-  await click('.page-header button:first-child');
+  await click('.page-header [aria-label="Refresh all accounts"]');
   await tick(1000);
   assert.deepEqual(commands.slice(8), ['refresh_codex_account', 'list_codex_accounts']);
   assert.equal(find(spinner), null);
@@ -149,7 +149,7 @@ test('removing the last readable account keeps the warning and shows independent
     delete_codex_account: () => { throw new Error('Removal failed'); },
   };
   const { find, click } = await mount(t, responses);
-  await click('.provider-section__actions .button-row button:last-child');
+  await click('.provider-section__actions [aria-label="View all accounts"]');
   await click('[aria-label="Remove Codex account"]');
   assert.ok(find(warning));
   assert.match(find('.account-panel__error').textContent, /Removal failed/);
@@ -167,7 +167,7 @@ test('an import that repairs a broken account clears the warning after a local c
     import_codex_from_local: () => codex,
   };
   const { find, click, commands, tray } = await mount(t, responses);
-  await click('nav [aria-label="Integrations"]');
+  await click('.page-header [aria-label="Add account"]');
   responses.list_codex_accounts = () => ({ accounts: [codex], unreadableCount: 0 });
   const row = [...document.querySelectorAll('.integration-row')].find(el => el.querySelector('h2').textContent === 'Codex');
   await act(() => row.querySelector('button:last-child').click());
@@ -196,7 +196,7 @@ test('reading cached quotas on retry cannot trigger notifications, but refreshin
   responses.list_codex_accounts = () => empty;
   await click(warning + ' button');
   assert.deepEqual(notifications, []);
-  await click('.page-header button:first-child');
+  await click('.page-header [aria-label="Refresh all accounts"]');
   assert.deepEqual(notifications, ['Low Quota']);
 });
 
@@ -206,7 +206,7 @@ test('a Copilot refresh failure shows a warning on the cached card without offer
     list_github_copilot_accounts: () => ({ accounts: [account], unreadableCount: 0 }),
     refresh_github_copilot_account: () => { throw new Error('Refresh failed. Showing saved usage.'); },
   });
-  await click('.page-header button:first-child');
+  await click('.page-header [aria-label="Refresh all accounts"]');
   assert.match(find(card).textContent, /octocat.*Refresh failed/);
   assert.equal(find(warning), null);
   assert.equal(tray.at(-1).accountStatus, 'ready');

@@ -17,7 +17,7 @@
         "backgroundThrottling": "disabled",
         "width": 1180,
         "height": 834,
-        "minWidth": 920,
+        "minWidth": 640,
         "minHeight": 620
       }
     ],

@@ -5,8 +5,8 @@ import { empty, mount } from './mountApp.mjs';
 
 const codex = { id: 'c', email: 'dev@example.org', authMode: 'oauth', quota: {} };
 const claude = { id: 'a', email: 'test@example.org', authMode: 'oauth', quota: {} };
-const settings = 'nav [aria-label="Settings"]';
-const dashboard = 'nav [aria-label="Dashboard"]';
+const settings = '.page-header [aria-label="Settings"]';
+const dashboard = '.page-header [aria-label="Dashboard"]';
 
 function listAccounts(...accounts) {
   return () => ({ accounts, unreadableCount: 0 });
@@ -77,15 +77,16 @@ test('a hidden provider is visible only while it is the sole connected provider'
   await click(dashboard);
   assert.ok(!find('#claude-section-title'));
 
-  await click('.provider-section__actions .button-row button:last-child');
+  await click('.provider-section__actions [aria-label="View all accounts"]');
   await click('[aria-label="Remove Codex account"]');
   await click(dashboard);
   assert.ok(find('#claude-section-title'));
   assert.equal(window.localStorage.getItem('quota.hiddenProviders'), '["claude"]');
   await click(settings);
   assertOrderHidden();
+  await click(dashboard);
 
-  await click('nav [aria-label="Integrations"]');
+  await click('.page-header [aria-label="Add account"]');
   const row = [...document.querySelectorAll('.integration-row')].find(el => el.querySelector('h2').textContent === 'Codex');
   await act(() => row.querySelector('button:last-child').click());
   assert.ok(find('#codex-section-title'));

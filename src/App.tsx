@@ -19,18 +19,16 @@ import {
   KeyRound,
   LoaderCircle,
   LockKeyhole,
-  Menu,
   Palette,
   Plus,
   RefreshCcw,
-  Settings,
   Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { AccountLoadWarning, useStartupSpinner, type AccountLoadFailure, type ProviderLoadState } from './components/AccountLoading';
 import { OpenCodeGoKeyForm } from './components/OpenCodeGoKeyForm';
-import { AccountsPageLayout, PageLayout } from './components/PageLayout';
+import { AccountsPageLayout, HeaderButton, PageLayout } from './components/PageLayout';
 import { ReauthenticationAlert } from './components/ReauthenticationAlert';
 import { StartupWindowSizeControl } from './components/StartupWindowSizeControl';
 import { UsageCardHeader, type UsageCardActions } from './components/UsageCardHeader';
@@ -129,13 +127,12 @@ import {
 } from './data/opencodeGo';
 import type { AccountStatus } from './data/accountList';
 import type { QuotaAccount } from './data/accountRefresh';
+import { useNavigation } from './data/useNavigation';
 import { useRefreshSchedule } from './data/useRefreshSchedule';
 import { useProviderAccounts } from './data/useProviderAccounts';
 import { integrations } from './data/integrations';
 import { listenForTrayRefresh, updateTrayMenu } from './data/tray';
 import { buildTrayUsageRows, type TrayProviderKey } from './data/trayRows';
-
-type AppView = 'dashboard' | 'settings' | 'integrations' | ProviderKey;
 
 type ThemeMode = 'system' | 'dark' | 'light';
 type ProviderKey = TrayProviderKey;
@@ -149,9 +146,6 @@ const CURSOR_ICON = '/brand-icons/cursor.svg';
 const GROK_ICON = '/brand-icons/grok.svg';
 const OPENCODE_ICON = '/brand-icons/opencode.svg';
 const THEME_MODE_KEY = 'quota.themeMode';
-const SIDEBAR_COLLAPSED_KEY = 'quota.sidebarCollapsed';
-const SIDEBAR_NARROW_MAX_WIDTH = 1040;
-const SIDEBAR_NARROW_QUERY = `(max-width: ${SIDEBAR_NARROW_MAX_WIDTH}px)`;
 const PROVIDER_ORDER_KEY = 'quota.providerOrder';
 const HIDDEN_PROVIDERS_KEY = 'quota.hiddenProviders';
 const COLLAPSED_PROVIDERS_KEY = 'quota.collapsedProviders';
@@ -286,26 +280,6 @@ function storeNotificationThreshold(value: number) {
   } catch {
     // best-effort
   }
-}
-
-function readStoredSidebarCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function storeSidebarCollapsed(value: boolean) {
-  try {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(value));
-  } catch {
-    // Preference persistence is best-effort so private browsing/storage errors do not break the UI.
-  }
-}
-
-function readNarrowSidebarViewport() {
-  return window.matchMedia(SIDEBAR_NARROW_QUERY).matches;
 }
 
 interface QuotaMetric {
@@ -456,38 +430,37 @@ function getDuplicateEmailIds(accounts: { id: string; email: string }[]) {
 }
 
 export function App() {
-  const [view, setView] = useState<AppView>('dashboard');
+  const {
+    view, shellRef, dashboardRef, focusOpenCodeGo,
+    openDashboard, openSettings, openAccounts, openIntegrations, showIntegration, showError, accountConnected,
+  } = useNavigation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
-  const [sidebarPreferenceCollapsed, setSidebarPreferenceCollapsed] = useState(() => readStoredSidebarCollapsed());
-  const [narrowSidebarViewport, setNarrowSidebarViewport] = useState(() => readNarrowSidebarViewport());
-  const [narrowSidebarExpanded, setNarrowSidebarExpanded] = useState(false);
-  const sidebarCollapsed = narrowSidebarViewport ? !narrowSidebarExpanded : sidebarPreferenceCollapsed;
   const [usageDisplayMode, setUsageDisplayMode] = useState<UsageDisplayMode>(() => readStoredUsageDisplayMode());
   const [providerOrder, setProviderOrder] = useState<ProviderKey[]>(() => readStoredProviderOrder());
   const [hiddenProviders, setHiddenProviders] = useState<Set<ProviderKey>>(() => readStoredHiddenProviders());
   const {
-    setAccounts: setCopilotAccounts, setBusy: setCopilotBusy, setError: setCopilotError, ...copilot
+    setAccounts: setCopilotAccounts, setBusy: setCopilotBusy, ...copilot
   } = useProviderAccounts('githubCopilot', listGitHubCopilotAccounts, refreshGitHubCopilotAccount, deleteGitHubCopilotAccount);
   const {
-    setAccounts: setCodexAccounts, setBusy: setCodexBusy, setError: setCodexError, ...codex
+    setAccounts: setCodexAccounts, setBusy: setCodexBusy, ...codex
   } = useProviderAccounts('codex', listCodexAccounts, refreshCodexAccount, deleteCodexAccount);
   const {
-    setAccounts: setAntigravityAccounts, setBusy: setAntigravityBusy, setError: setAntigravityError, ...antigravity
+    setAccounts: setAntigravityAccounts, setBusy: setAntigravityBusy, ...antigravity
   } = useProviderAccounts('antigravity', listAntigravityAccounts, refreshAntigravityAccount, deleteAntigravityAccount);
   const {
-    setAccounts: setClaudeAccounts, setBusy: setClaudeBusy, setError: setClaudeError, ...claude
+    setAccounts: setClaudeAccounts, setBusy: setClaudeBusy, ...claude
   } = useProviderAccounts('claude', listClaudeAccounts, refreshClaudeAccount, deleteClaudeAccount);
   const {
-    setAccounts: setKiroAccounts, setBusy: setKiroBusy, setError: setKiroError, ...kiro
+    setAccounts: setKiroAccounts, setBusy: setKiroBusy, ...kiro
   } = useProviderAccounts('kiro', listKiroAccounts, refreshKiroAccount, deleteKiroAccount);
   const {
-    setAccounts: setCursorAccounts, setBusy: setCursorBusy, setError: setCursorError, ...cursor
+    setAccounts: setCursorAccounts, setBusy: setCursorBusy, ...cursor
   } = useProviderAccounts('cursor', listCursorAccounts, refreshCursorAccount, deleteCursorAccount);
   const {
-    setAccounts: setGrokAccounts, setBusy: setGrokBusy, setError: setGrokError, ...grok
+    setAccounts: setGrokAccounts, setBusy: setGrokBusy, ...grok
   } = useProviderAccounts('grok', listGrokAccounts, refreshGrokAccount, deleteGrokAccount);
   const {
-    setAccounts: setOpenCodeGoAccounts, setBusy: setOpenCodeGoBusy, setError: setOpenCodeGoError, ...openCodeGo
+    setAccounts: setOpenCodeGoAccounts, setBusy: setOpenCodeGoBusy, ...openCodeGo
   } = useProviderAccounts('opencodeGo', listOpenCodeGoAccounts, refreshOpenCodeGoAccount, deleteOpenCodeGoAccount);
   const [copilotLogin, setCopilotLogin] = useState<GitHubCopilotOAuthStartResponse | null>(null);
   const [codexLogin, setCodexLogin] = useState<CodexOAuthStartResponse | null>(null);
@@ -540,12 +513,13 @@ export function App() {
 
   useEffect(() => {
     try {
-      // Legacy global refresh and opt-in pinning do not carry over to individual accounts.
+      // Retire preferences for removed controls and layouts.
       window.localStorage.removeItem('quota.pinnedAccounts');
       window.localStorage.removeItem('quota.autoRefreshEnabled');
       window.localStorage.removeItem('quota.autoRefreshIntervalSeconds');
       window.localStorage.removeItem('quota.dashboardViewMode');
       window.localStorage.removeItem('quota.accountPagesViewMode');
+      window.localStorage.removeItem('quota.sidebarCollapsed');
     } catch {
       // Storage may be unavailable during startup.
     }
@@ -575,24 +549,6 @@ export function App() {
   }, [loading]);
 
   useEffect(() => {
-    storeSidebarCollapsed(sidebarPreferenceCollapsed);
-  }, [sidebarPreferenceCollapsed]);
-
-  useEffect(() => {
-    const media = window.matchMedia(SIDEBAR_NARROW_QUERY);
-    const onChange = () => {
-      setNarrowSidebarViewport(media.matches);
-      if (media.matches) {
-        setNarrowSidebarExpanded(false);
-      }
-    };
-
-    onChange();
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, []);
-
-  useEffect(() => {
     storeThemeMode(themeMode);
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -612,16 +568,33 @@ export function App() {
     storeUsageDisplayMode(usageDisplayMode);
   }, [usageDisplayMode]);
 
+  function connectionFailed(key: ProviderKey, error: unknown) {
+    providers[key].setError(error instanceof Error ? error.message : String(error));
+    showError(key);
+  }
+
+  async function openAuthUrl(key: ProviderKey, url?: string) {
+    if (!url) return;
+    try {
+      await openExternalUrl(url);
+      providers[key].setError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      connectionFailed(key, `Could not open the link automatically. Copy it into your browser instead. ${message}`);
+    }
+  }
+
   async function addOpenCodeGo(apiKey: string, name: string): Promise<boolean> {
     setOpenCodeGoBusy(true);
     try {
       const account = await addOpenCodeGoAccount(apiKey, name);
       setOpenCodeGoAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
-      setOpenCodeGoError(null);
+      openCodeGo.setError(null);
       setOpenCodeGoFormOpen(false);
+      accountConnected('opencodeGo');
       return true;
     } catch (error) {
-      setOpenCodeGoError(error instanceof Error ? error.message : String(error));
+      connectionFailed('opencodeGo', error);
       return false;
     } finally {
       setOpenCodeGoBusy(false);
@@ -631,9 +604,9 @@ export function App() {
   async function openOpenCodeGoConsole(url: string) {
     try {
       await openExternalUrl(url);
-      setOpenCodeGoError(null);
+      openCodeGo.setError(null);
     } catch (error) {
-      setOpenCodeGoError(error instanceof Error ? error.message : String(error));
+      connectionFailed('opencodeGo', error);
     }
   }
 
@@ -641,10 +614,10 @@ export function App() {
     setCopilotBusy(true);
     try {
       setCopilotLogin(await startGitHubCopilotLogin());
-      setView('integrations');
-      setCopilotError(null);
+      showIntegration('githubCopilot', 'auth');
+      copilot.setError(null);
     } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
+      connectionFailed('githubCopilot', error);
     } finally {
       setCopilotBusy(false);
     }
@@ -657,10 +630,10 @@ export function App() {
       const account = await completeGitHubCopilotLogin(copilotLogin.loginId);
       setCopilotAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setCopilotLogin(null);
-      setView('dashboard');
-      setCopilotError(null);
+      accountConnected('githubCopilot');
+      copilot.setError(null);
     } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
+      connectionFailed('githubCopilot', error);
     } finally {
       setCopilotBusy(false);
     }
@@ -671,27 +644,12 @@ export function App() {
     try {
       await cancelGitHubCopilotLogin(copilotLogin?.loginId);
       setCopilotLogin(null);
-      setCopilotError(null);
+      showIntegration('githubCopilot', 'row');
+      copilot.setError(null);
     } catch (error) {
-      setCopilotError(error instanceof Error ? error.message : String(error));
+      connectionFailed('githubCopilot', error);
     } finally {
       setCopilotBusy(false);
-    }
-  }
-
-  async function openCopilotAuthUrl() {
-    if (!copilotLogin) return;
-    const url = copilotLogin.verificationUriComplete ?? copilotLogin.verificationUri;
-
-    try {
-      await openExternalUrl(url);
-      setCopilotError(null);
-    } catch (error) {
-      setCopilotError(
-        `Could not open the link automatically. Copy it into your browser instead. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
     }
   }
 
@@ -700,10 +658,10 @@ export function App() {
     try {
       const account = await importCodexFromLocal();
       setCodexAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
-      setView('dashboard');
-      setCodexError(null);
+      accountConnected('codex');
+      codex.setError(null);
     } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
+      connectionFailed('codex', error);
     } finally {
       setCodexBusy(false);
     }
@@ -713,27 +671,12 @@ export function App() {
     setCodexBusy(true);
     try {
       setCodexLogin(await startCodexOAuthLogin());
-      setView('integrations');
-      setCodexError(null);
+      showIntegration('codex', 'auth');
+      codex.setError(null);
     } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
+      connectionFailed('codex', error);
     } finally {
       setCodexBusy(false);
-    }
-  }
-
-  async function openCodexAuthUrl() {
-    if (!codexLogin) return;
-
-    try {
-      await openExternalUrl(codexLogin.authUrl);
-      setCodexError(null);
-    } catch (error) {
-      setCodexError(
-        `Could not open the link automatically. Copy it into your browser instead. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
     }
   }
 
@@ -745,10 +688,10 @@ export function App() {
       account = await completeCodexOAuthLogin(codexLogin.loginId);
       setCodexAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setCodexLogin(null);
-      setView('dashboard');
-      setCodexError(null);
+      accountConnected('codex');
+      codex.setError(null);
     } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
+      connectionFailed('codex', error);
       return;
     } finally {
       setCodexBusy(false);
@@ -761,9 +704,10 @@ export function App() {
     try {
       await cancelCodexOAuthLogin(codexLogin?.loginId);
       setCodexLogin(null);
-      setCodexError(null);
+      showIntegration('codex', 'row');
+      codex.setError(null);
     } catch (error) {
-      setCodexError(error instanceof Error ? error.message : String(error));
+      connectionFailed('codex', error);
     } finally {
       setCodexBusy(false);
     }
@@ -774,10 +718,10 @@ export function App() {
     try {
       const account = await importAntigravityFromLocal();
       setAntigravityAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
-      setView('dashboard');
-      setAntigravityError(null);
+      accountConnected('antigravity');
+      antigravity.setError(null);
     } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
+      connectionFailed('antigravity', error);
     } finally {
       setAntigravityBusy(false);
     }
@@ -787,27 +731,12 @@ export function App() {
     setAntigravityBusy(true);
     try {
       setAntigravityLogin(await startAntigravityOAuthLogin());
-      setView('integrations');
-      setAntigravityError(null);
+      showIntegration('antigravity', 'auth');
+      antigravity.setError(null);
     } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
+      connectionFailed('antigravity', error);
     } finally {
       setAntigravityBusy(false);
-    }
-  }
-
-  async function openAntigravityAuthUrl() {
-    if (!antigravityLogin) return;
-
-    try {
-      await openExternalUrl(antigravityLogin.authUrl);
-      setAntigravityError(null);
-    } catch (error) {
-      setAntigravityError(
-        `Could not open the link automatically. Copy it into your browser instead. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
     }
   }
 
@@ -818,10 +747,10 @@ export function App() {
       const account = await completeAntigravityOAuthLogin(antigravityLogin.loginId);
       setAntigravityAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setAntigravityLogin(null);
-      setView('dashboard');
-      setAntigravityError(null);
+      accountConnected('antigravity');
+      antigravity.setError(null);
     } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
+      connectionFailed('antigravity', error);
     } finally {
       setAntigravityBusy(false);
     }
@@ -832,9 +761,10 @@ export function App() {
     try {
       await cancelAntigravityOAuthLogin(antigravityLogin?.loginId);
       setAntigravityLogin(null);
-      setAntigravityError(null);
+      showIntegration('antigravity', 'row');
+      antigravity.setError(null);
     } catch (error) {
-      setAntigravityError(error instanceof Error ? error.message : String(error));
+      connectionFailed('antigravity', error);
     } finally {
       setAntigravityBusy(false);
     }
@@ -846,27 +776,12 @@ export function App() {
       setClaudeLogin(await startClaudeOAuthLogin());
       setClaudeCallbackInput('');
       setClaudeEmailHint('');
-      setView('integrations');
-      setClaudeError(null);
+      showIntegration('claude', 'auth');
+      claude.setError(null);
     } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
+      connectionFailed('claude', error);
     } finally {
       setClaudeBusy(false);
-    }
-  }
-
-  async function openClaudeAuthUrl() {
-    if (!claudeLogin) return;
-
-    try {
-      await openExternalUrl(claudeLogin.authUrl);
-      setClaudeError(null);
-    } catch (error) {
-      setClaudeError(
-        `Could not open the link automatically. Copy it into your browser instead. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
     }
   }
 
@@ -884,10 +799,10 @@ export function App() {
       setClaudeLogin(null);
       setClaudeCallbackInput('');
       setClaudeEmailHint('');
-      setView('dashboard');
-      setClaudeError(null);
+      accountConnected('claude');
+      claude.setError(null);
     } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
+      connectionFailed('claude', error);
       return;
     } finally {
       setClaudeBusy(false);
@@ -902,9 +817,10 @@ export function App() {
       setClaudeLogin(null);
       setClaudeCallbackInput('');
       setClaudeEmailHint('');
-      setClaudeError(null);
+      showIntegration('claude', 'row');
+      claude.setError(null);
     } catch (error) {
-      setClaudeError(error instanceof Error ? error.message : String(error));
+      connectionFailed('claude', error);
     } finally {
       setClaudeBusy(false);
     }
@@ -919,10 +835,10 @@ export function App() {
         for (const a of accounts) byId.set(a.id, a);
         return Array.from(byId.values());
       });
-      setView('dashboard');
-      setKiroError(null);
+      accountConnected('kiro');
+      kiro.setError(null);
     } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
+      connectionFailed('kiro', error);
     } finally {
       setKiroBusy(false);
     }
@@ -932,26 +848,12 @@ export function App() {
     setKiroBusy(true);
     try {
       setKiroLogin(await startKiroOAuthLogin());
-      setView('integrations');
-      setKiroError(null);
+      showIntegration('kiro', 'auth');
+      kiro.setError(null);
     } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
+      connectionFailed('kiro', error);
     } finally {
       setKiroBusy(false);
-    }
-  }
-
-  async function openKiroAuthUrl() {
-    if (!kiroLogin) return;
-    try {
-      await openExternalUrl(kiroLogin.authUrl);
-      setKiroError(null);
-    } catch (error) {
-      setKiroError(
-        `Could not open the link automatically. Copy it into your browser instead. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
     }
   }
 
@@ -962,10 +864,10 @@ export function App() {
       const account = await completeKiroOAuthLogin(kiroLogin.loginId);
       setKiroAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setKiroLogin(null);
-      setView('dashboard');
-      setKiroError(null);
+      accountConnected('kiro');
+      kiro.setError(null);
     } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
+      connectionFailed('kiro', error);
     } finally {
       setKiroBusy(false);
     }
@@ -976,9 +878,10 @@ export function App() {
     try {
       await cancelKiroOAuthLogin(kiroLogin?.loginId);
       setKiroLogin(null);
-      setKiroError(null);
+      showIntegration('kiro', 'row');
+      kiro.setError(null);
     } catch (error) {
-      setKiroError(error instanceof Error ? error.message : String(error));
+      connectionFailed('kiro', error);
     } finally {
       setKiroBusy(false);
     }
@@ -989,10 +892,10 @@ export function App() {
     try {
       const account = await importCursorFromLocal();
       setCursorAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
-      setView('dashboard');
-      setCursorError(null);
+      accountConnected('cursor');
+      cursor.setError(null);
     } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
+      connectionFailed('cursor', error);
     } finally {
       setCursorBusy(false);
     }
@@ -1002,26 +905,12 @@ export function App() {
     setCursorBusy(true);
     try {
       setCursorLogin(await startCursorOAuthLogin());
-      setView('integrations');
-      setCursorError(null);
+      showIntegration('cursor', 'auth');
+      cursor.setError(null);
     } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
+      connectionFailed('cursor', error);
     } finally {
       setCursorBusy(false);
-    }
-  }
-
-  async function openCursorAuthUrl() {
-    if (!cursorLogin) return;
-    try {
-      await openExternalUrl(cursorLogin.verificationUri);
-      setCursorError(null);
-    } catch (error) {
-      setCursorError(
-        `Could not open the link automatically. Copy it into your browser instead. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
     }
   }
 
@@ -1032,10 +921,10 @@ export function App() {
       const account = await completeCursorOAuthLogin(cursorLogin.loginId);
       setCursorAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setCursorLogin(null);
-      setView('dashboard');
-      setCursorError(null);
+      accountConnected('cursor');
+      cursor.setError(null);
     } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
+      connectionFailed('cursor', error);
     } finally {
       setCursorBusy(false);
     }
@@ -1046,9 +935,10 @@ export function App() {
     try {
       await cancelCursorOAuthLogin(cursorLogin?.loginId);
       setCursorLogin(null);
-      setCursorError(null);
+      showIntegration('cursor', 'row');
+      cursor.setError(null);
     } catch (error) {
-      setCursorError(error instanceof Error ? error.message : String(error));
+      connectionFailed('cursor', error);
     } finally {
       setCursorBusy(false);
     }
@@ -1064,10 +954,10 @@ export function App() {
         for (const a of accounts) byId.set(a.id, a);
         return Array.from(byId.values());
       });
-      setView('dashboard');
-      setGrokError(null);
+      accountConnected('grok');
+      grok.setError(null);
     } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
+      connectionFailed('grok', error);
       return;
     } finally {
       setGrokBusy(false);
@@ -1079,10 +969,10 @@ export function App() {
     setGrokBusy(true);
     try {
       setGrokLogin(await startGrokOAuthLogin());
-      setView('integrations');
-      setGrokError(null);
+      showIntegration('grok', 'auth');
+      grok.setError(null);
     } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
+      connectionFailed('grok', error);
     } finally {
       setGrokBusy(false);
     }
@@ -1092,10 +982,14 @@ export function App() {
     if (!grokLogin) return;
     try {
       await openExternalUrl(grokLogin.authUrl);
-      setGrokError(null);
+      grok.setError(null);
     } catch (error) {
       window.open(grokLogin.authUrl, '_blank', 'noopener,noreferrer');
-      setGrokError(error instanceof Error ? `Opened with browser fallback. Tauri opener said: ${error.message}` : null);
+      if (error instanceof Error) {
+        connectionFailed('grok', `Opened with browser fallback. Tauri opener said: ${error.message}`);
+      } else {
+        grok.setError(null);
+      }
     }
   }
 
@@ -1106,10 +1000,10 @@ export function App() {
       const account = await completeGrokOAuthLogin(grokLogin.loginId);
       setGrokAccounts((accounts) => [account, ...accounts.filter((item) => item.id !== account.id)]);
       setGrokLogin(null);
-      setView('dashboard');
-      setGrokError(null);
+      accountConnected('grok');
+      grok.setError(null);
     } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
+      connectionFailed('grok', error);
     } finally {
       setGrokBusy(false);
     }
@@ -1120,9 +1014,10 @@ export function App() {
     try {
       await cancelGrokOAuthLogin(grokLogin?.loginId);
       setGrokLogin(null);
-      setGrokError(null);
+      showIntegration('grok', 'row');
+      grok.setError(null);
     } catch (error) {
-      setGrokError(error instanceof Error ? error.message : String(error));
+      connectionFailed('grok', error);
     } finally {
       setGrokBusy(false);
     }
@@ -1336,185 +1231,134 @@ export function App() {
 
   return (
     <UsageDisplayContext.Provider value={usageDisplayMode}>
-      <main className={`app-shell ${sidebarCollapsed ? 'app-shell--sidebar-collapsed' : ''}`}>
-        <aside
-          className={`sidebar ${sidebarCollapsed ? 'sidebar--collapsed' : ''}`}
-          aria-label="Quota navigation"
-        >
-          <div className="sidebar-header">
-            <button
-              type="button"
-              className="sidebar-toggle"
-              onClick={() => {
-                if (narrowSidebarViewport) {
-                  setNarrowSidebarExpanded((expanded) => !expanded);
-                  return;
-                }
-                setSidebarPreferenceCollapsed((collapsed) => !collapsed);
-              }}
-              aria-expanded={!sidebarCollapsed}
-              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              <Menu size={17} />
-            </button>
-            <span className="sidebar-title">Quota</span>
-          </div>
-
-          <nav className="nav-list" aria-label="Main sections">
-            <button
-              type="button"
-              className={`nav-list__item ${view === 'dashboard' ? 'nav-list__item--active' : ''}`}
-              onClick={() => setView('dashboard')}
-              aria-label="Dashboard"
-              title={sidebarCollapsed ? 'Dashboard' : undefined}
-            >
-              <Grid2X2 size={17} />
-              <span className="nav-list__label">Dashboard</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-list__item ${view === 'integrations' ? 'nav-list__item--active' : ''}`}
-              onClick={() => setView('integrations')}
-              aria-label="Integrations"
-              title={sidebarCollapsed ? 'Integrations' : undefined}
-            >
-              <Plus size={17} />
-              <span className="nav-list__label">Integrations</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-list__item ${view === 'settings' ? 'nav-list__item--active' : ''}`}
-              onClick={() => setView('settings')}
-              aria-label="Settings"
-              title={sidebarCollapsed ? 'Settings' : undefined}
-            >
-              <Settings size={17} />
-              <span className="nav-list__label">Settings</span>
-            </button>
-          </nav>
-        </aside>
-
-        <section className="content">
-          {view === 'dashboard' ? (
-            <DashboardView
-              loading={loading}
-              failures={failures}
-              onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
-              refreshDisabled={refreshable.length === 0}
-              providerOrder={connectedProviderOrder}
-              hiddenProviders={hiddenProviders}
-              providers={providers}
-              renderCards={(key) => renderCards(key, true)}
-              onOpenIntegrations={() => setView('integrations')}
-              onOpenAccounts={setView}
-            />
-          ) : view === 'settings' ? (
-            <SettingsView
-              accountStatus={accountStatus}
-              connectedCount={connectedCount}
-              themeMode={themeMode}
-              usageDisplayMode={usageDisplayMode}
-              providerOrder={connectedProviderOrder}
-              hiddenProviders={hiddenProviders}
-              onThemeModeChange={setThemeMode}
-              onUsageDisplayModeChange={setUsageDisplayMode}
-              onMoveProvider={moveProvider}
-              onToggleHiddenProvider={toggleHiddenProvider}
-              onExportSafeAccountSummaries={exportSafeAccountSummaries}
-              notificationsEnabled={notificationsEnabled}
-              notificationThreshold={notificationThreshold}
-              onNotificationsEnabledChange={handleNotificationsEnabledChange}
-              onNotificationThresholdChange={(value) => setNotificationThreshold(clampNotificationThreshold(value))}
-            />
-          ) : view !== 'integrations' ? (
-            <ProviderAccountsView
-              providerKey={view}
-              provider={providers[view]}
-              onBack={() => setView('dashboard')}
-              onOpenIntegrations={() => setView('integrations')}
-            >
-              {renderCards(view, false)}
-            </ProviderAccountsView>
-          ) : (
-            <IntegrationsView
-              loading={loading}
-              failures={failures}
-              providers={providers}
-              openCodeGoError={openCodeGo.error}
-              openCodeGoFormOpen={openCodeGoFormOpen}
-              onStartOpenCodeGo={() => setOpenCodeGoFormOpen(true)}
-              onAddOpenCodeGo={addOpenCodeGo}
-              onCancelOpenCodeGo={() => setOpenCodeGoFormOpen(false)}
-              onOpenOpenCodeGoConsole={openOpenCodeGoConsole}
-              copilotBusy={loading || copilot.busy}
-              codexBusy={loading || codex.busy}
-              antigravityBusy={loading || antigravity.busy}
-              claudeBusy={loading || claude.busy}
-              kiroBusy={loading || kiro.busy}
-              cursorBusy={loading || cursor.busy}
-              grokBusy={loading || grok.busy}
-              openCodeGoBusy={loading || openCodeGo.busy}
-              copilotError={copilot.error}
-              codexError={codex.error}
-              antigravityError={antigravity.error}
-              claudeError={claude.error}
-              kiroError={kiro.error}
-              cursorError={cursor.error}
-              grokError={grok.error}
-              copilotLogin={copilotLogin}
-              codexLogin={codexLogin}
-              antigravityLogin={antigravityLogin}
-              claudeLogin={claudeLogin}
-              kiroLogin={kiroLogin}
-              cursorLogin={cursorLogin}
-              grokLogin={grokLogin}
-              claudeCallbackInput={claudeCallbackInput}
-              claudeEmailHint={claudeEmailHint}
-              onStartCopilotAuth={startCopilotAuth}
-              onStartCodexAuth={startCodexAuth}
-              onStartAntigravityAuth={startAntigravityAuth}
-              onStartClaudeAuth={startClaudeAuth}
-              onStartKiroAuth={startKiroAuth}
-              onStartCursorAuth={startCursorAuth}
-              onStartGrokAuth={startGrokAuth}
-              onImportLocalCodex={importLocalCodex}
-              onImportLocalAntigravity={importLocalAntigravity}
-              onImportLocalKiro={importLocalKiro}
-              onImportLocalCursor={importLocalCursor}
-              onImportLocalGrok={importLocalGrok}
-              onOpenCopilotAuthUrl={openCopilotAuthUrl}
-              onOpenCodexAuthUrl={openCodexAuthUrl}
-              onOpenAntigravityAuthUrl={openAntigravityAuthUrl}
-              onOpenClaudeAuthUrl={openClaudeAuthUrl}
-              onOpenKiroAuthUrl={openKiroAuthUrl}
-              onOpenCursorAuthUrl={openCursorAuthUrl}
-              onOpenGrokAuthUrl={openGrokAuthUrl}
-              onCompleteCopilotAuth={completeCopilotAuth}
-              onCompleteCodexAuth={completeCodexAuth}
-              onCompleteAntigravityAuth={completeAntigravityAuth}
-              onCompleteClaudeAuth={completeClaudeAuth}
-              onCompleteKiroAuth={completeKiroAuth}
-              onCompleteCursorAuth={completeCursorAuth}
-              onCompleteGrokAuth={completeGrokAuth}
-              onCancelCopilotAuth={cancelCopilotAuth}
-              onCancelCodexAuth={cancelCodexAuth}
-              onCancelAntigravityAuth={cancelAntigravityAuth}
-              onCancelClaudeAuth={cancelClaudeAuth}
-              onCancelKiroAuth={cancelKiroAuth}
-              onCancelCursorAuth={cancelCursorAuth}
-              onCancelGrokAuth={cancelGrokAuth}
-              onClaudeCallbackInputChange={setClaudeCallbackInput}
-              onClaudeEmailHintChange={setClaudeEmailHint}
-            />
-          )}
-        </section>
+      <main ref={shellRef} className="app-shell">
+        {view === 'dashboard' ? (
+          <DashboardView
+            loading={loading}
+            failures={failures}
+            onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
+            refreshDisabled={refreshable.length === 0}
+            providerOrder={connectedProviderOrder}
+            hiddenProviders={hiddenProviders}
+            providers={providers}
+            renderCards={(key) => renderCards(key, true)}
+            onOpenIntegrations={openIntegrations}
+            onOpenAccounts={openAccounts}
+            onSettings={openSettings}
+            contentRef={dashboardRef}
+          />
+        ) : view === 'settings' ? (
+          <SettingsView
+            onDashboard={openDashboard}
+            accountStatus={accountStatus}
+            connectedCount={connectedCount}
+            themeMode={themeMode}
+            usageDisplayMode={usageDisplayMode}
+            providerOrder={connectedProviderOrder}
+            hiddenProviders={hiddenProviders}
+            onThemeModeChange={setThemeMode}
+            onUsageDisplayModeChange={setUsageDisplayMode}
+            onMoveProvider={moveProvider}
+            onToggleHiddenProvider={toggleHiddenProvider}
+            onExportSafeAccountSummaries={exportSafeAccountSummaries}
+            notificationsEnabled={notificationsEnabled}
+            notificationThreshold={notificationThreshold}
+            onNotificationsEnabledChange={handleNotificationsEnabledChange}
+            onNotificationThresholdChange={(value) => setNotificationThreshold(clampNotificationThreshold(value))}
+          />
+        ) : view !== 'integrations' ? (
+          <ProviderAccountsView
+            providerKey={view}
+            provider={providers[view]}
+            onDashboard={openDashboard}
+            onSettings={openSettings}
+            onOpenIntegrations={() => showIntegration(view, 'row')}
+          >
+            {renderCards(view, false)}
+          </ProviderAccountsView>
+        ) : (
+          <IntegrationsView
+            onDashboard={openDashboard}
+            onSettings={openSettings}
+            focusOpenCodeGo={focusOpenCodeGo}
+            loading={loading}
+            failures={failures}
+            providers={providers}
+            openCodeGoFormOpen={openCodeGoFormOpen}
+            onStartOpenCodeGo={() => {
+              setOpenCodeGoFormOpen(true);
+              showIntegration('opencodeGo', 'auth');
+            }}
+            onAddOpenCodeGo={addOpenCodeGo}
+            onCancelOpenCodeGo={() => {
+              setOpenCodeGoFormOpen(false);
+              openCodeGo.setError(null);
+              showIntegration('opencodeGo', 'row');
+            }}
+            onOpenOpenCodeGoConsole={openOpenCodeGoConsole}
+            copilotBusy={loading || copilot.busy}
+            codexBusy={loading || codex.busy}
+            antigravityBusy={loading || antigravity.busy}
+            claudeBusy={loading || claude.busy}
+            kiroBusy={loading || kiro.busy}
+            cursorBusy={loading || cursor.busy}
+            grokBusy={loading || grok.busy}
+            openCodeGoBusy={loading || openCodeGo.busy}
+            copilotLogin={copilotLogin}
+            codexLogin={codexLogin}
+            antigravityLogin={antigravityLogin}
+            claudeLogin={claudeLogin}
+            kiroLogin={kiroLogin}
+            cursorLogin={cursorLogin}
+            grokLogin={grokLogin}
+            claudeCallbackInput={claudeCallbackInput}
+            claudeEmailHint={claudeEmailHint}
+            onStartCopilotAuth={startCopilotAuth}
+            onStartCodexAuth={startCodexAuth}
+            onStartAntigravityAuth={startAntigravityAuth}
+            onStartClaudeAuth={startClaudeAuth}
+            onStartKiroAuth={startKiroAuth}
+            onStartCursorAuth={startCursorAuth}
+            onStartGrokAuth={startGrokAuth}
+            onImportLocalCodex={importLocalCodex}
+            onImportLocalAntigravity={importLocalAntigravity}
+            onImportLocalKiro={importLocalKiro}
+            onImportLocalCursor={importLocalCursor}
+            onImportLocalGrok={importLocalGrok}
+            onOpenCopilotAuthUrl={() => openAuthUrl(
+              'githubCopilot', copilotLogin?.verificationUriComplete ?? copilotLogin?.verificationUri,
+            )}
+            onOpenCodexAuthUrl={() => openAuthUrl('codex', codexLogin?.authUrl)}
+            onOpenAntigravityAuthUrl={() => openAuthUrl('antigravity', antigravityLogin?.authUrl)}
+            onOpenClaudeAuthUrl={() => openAuthUrl('claude', claudeLogin?.authUrl)}
+            onOpenKiroAuthUrl={() => openAuthUrl('kiro', kiroLogin?.authUrl)}
+            onOpenCursorAuthUrl={() => openAuthUrl('cursor', cursorLogin?.verificationUri)}
+            onOpenGrokAuthUrl={openGrokAuthUrl}
+            onCompleteCopilotAuth={completeCopilotAuth}
+            onCompleteCodexAuth={completeCodexAuth}
+            onCompleteAntigravityAuth={completeAntigravityAuth}
+            onCompleteClaudeAuth={completeClaudeAuth}
+            onCompleteKiroAuth={completeKiroAuth}
+            onCompleteCursorAuth={completeCursorAuth}
+            onCompleteGrokAuth={completeGrokAuth}
+            onCancelCopilotAuth={cancelCopilotAuth}
+            onCancelCodexAuth={cancelCodexAuth}
+            onCancelAntigravityAuth={cancelAntigravityAuth}
+            onCancelClaudeAuth={cancelClaudeAuth}
+            onCancelKiroAuth={cancelKiroAuth}
+            onCancelCursorAuth={cancelCursorAuth}
+            onCancelGrokAuth={cancelGrokAuth}
+            onClaudeCallbackInputChange={setClaudeCallbackInput}
+            onClaudeEmailHintChange={setClaudeEmailHint}
+          />
+        )}
       </main>
     </UsageDisplayContext.Provider>
   );
 }
 
 interface SettingsViewProps {
+  onDashboard: () => void;
   accountStatus: AccountStatus;
   connectedCount: number;
   themeMode: ThemeMode;
@@ -1533,6 +1377,7 @@ interface SettingsViewProps {
 }
 
 function SettingsView({
+  onDashboard,
   accountStatus,
   connectedCount,
   themeMode,
@@ -1552,7 +1397,7 @@ function SettingsView({
   const showDashboardOrder = accountStatus !== 'loading' && providerOrder.length > 1;
 
   return (
-    <PageLayout title="Settings">
+    <PageLayout title="Settings" onDashboard={onDashboard}>
       <section className="settings-grid" aria-label="Settings sections">
         <article className="settings-section">
           <div className="settings-section__header">
@@ -1809,6 +1654,7 @@ function ProviderOrderControl({ providerOrder, hiddenProviders, onMoveProvider, 
 }
 
 interface ProviderSectionProps {
+  provider: ProviderKey;
   titleId: string;
   iconSrc: string;
   title: string;
@@ -1822,6 +1668,7 @@ interface ProviderSectionProps {
 }
 
 function ProviderSection({
+  provider,
   titleId,
   iconSrc,
   title,
@@ -1839,6 +1686,7 @@ function ProviderSection({
     <section
       className={`provider-section${collapsed ? ' provider-section--collapsed' : ''}`}
       aria-labelledby={titleId}
+      data-provider={provider}
       style={{ order }}
     >
       <div className="provider-section__header">
@@ -1847,27 +1695,16 @@ function ProviderSection({
           {title}
         </h2>
         <div className="provider-section__actions">
-          <div className="button-row">
-            <button type="button" onClick={onRefresh} disabled={refreshDisabled}>
-              <RefreshCcw size={15} />
-              Refresh
-            </button>
-            <button type="button" onClick={onViewAllAccounts}>
-              <Users size={15} />
-              View all accounts
-            </button>
-          </div>
-          <button
-            type="button"
+          <HeaderButton label={`Refresh ${title} accounts`} icon={RefreshCcw} onClick={onRefresh} disabled={refreshDisabled} />
+          <HeaderButton label="View all accounts" icon={Users} onClick={onViewAllAccounts} />
+          <HeaderButton
+            label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
+            icon={ChevronDown}
             className="provider-section__toggle"
             onClick={onToggleCollapsed}
             aria-expanded={!collapsed}
             aria-controls={bodyId}
-            aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
-            title={collapsed ? 'Expand' : 'Collapse'}
-          >
-            <ChevronDown size={16} />
-          </button>
+          />
         </div>
       </div>
       {collapsed ? null : (
@@ -1887,6 +1724,8 @@ interface ProviderView extends ProviderLoadState {
 }
 
 interface DashboardViewProps {
+  contentRef: Ref<HTMLDivElement>;
+  onSettings: () => void;
   loading: boolean;
   failures: AccountLoadFailure[];
   onRefreshAll: () => void;
@@ -1900,6 +1739,7 @@ interface DashboardViewProps {
 }
 
 function DashboardView({
+  contentRef, onSettings,
   loading, failures, onRefreshAll, refreshDisabled, providerOrder, hiddenProviders,
   providers, renderCards, onOpenIntegrations, onOpenAccounts,
 }: DashboardViewProps) {
@@ -1929,21 +1769,14 @@ function DashboardView({
     <PageLayout
       title="Dashboard"
       contentClassName={`dashboard-view${waiting ? ' dashboard-view--loading' : ''}`}
-      actions={
-        <>
-          <button type="button" onClick={onRefreshAll} disabled={waiting || refreshDisabled}>
-            <RefreshCcw size={15} />
-            Refresh
-          </button>
-          <button type="button" className="button-primary" onClick={onOpenIntegrations} disabled={waiting}>
-            <Plus size={15} />
-            Add account
-          </button>
-        </>
-      }
+      contentRef={contentRef}
+      onSettings={onSettings}
+      onRefreshAll={onRefreshAll}
+      refreshDisabled={waiting || refreshDisabled}
+      onOpenIntegrations={onOpenIntegrations}
     >
       {PROVIDERS.map(({ key }) => providers[key].error && (
-        <p key={key} className="account-panel__error">{providers[key].error}</p>
+        <p key={key} data-error={key} role="alert" className="account-panel__error">{providers[key].error}</p>
       ))}
 
       {waiting && (
@@ -1971,6 +1804,7 @@ function DashboardView({
             return (
               <ProviderSection
                 key={key}
+                provider={key}
                 titleId={`${key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}-section-title`}
                 iconSrc={iconPath}
                 title={name}
@@ -2005,24 +1839,27 @@ const EMPTY_ACCOUNTS: Record<ProviderKey, [string, string]> = {
 interface ProviderAccountsViewProps {
   providerKey: ProviderKey;
   provider: ProviderView;
-  onBack: () => void;
+  onDashboard: () => void;
+  onSettings: () => void;
   onOpenIntegrations: () => void;
   children: ReactNode;
 }
 
 function ProviderAccountsView({
-  providerKey, provider, onBack, onOpenIntegrations, children,
+  providerKey, provider, onDashboard, onSettings, onOpenIntegrations, children,
 }: ProviderAccountsViewProps) {
   const { name, iconPath } = PROVIDERS.find(({ key }) => key === providerKey)!;
   const [title, description] = EMPTY_ACCOUNTS[providerKey];
   return (
     <AccountsPageLayout
+      providerKey={providerKey}
       loadState={provider}
       provider={name}
       accountCount={provider.accounts.length}
       busy={provider.refreshDisabled}
       error={provider.error}
-      onBack={onBack}
+      onDashboard={onDashboard}
+      onSettings={onSettings}
       onRefreshAll={provider.refreshAll}
       onOpenIntegrations={onOpenIntegrations}
     >
@@ -2046,9 +1883,12 @@ function ProviderAccountsView({
 }
 
 interface IntegrationsViewProps {
+  onDashboard: () => void;
+  onSettings: () => void;
+  focusOpenCodeGo: boolean;
   loading: boolean;
   failures: AccountLoadFailure[];
-  providers: Record<ProviderKey, { accounts: unknown[]; loadError: string | null }>;
+  providers: Record<ProviderKey, ProviderView>;
   copilotBusy: boolean;
   codexBusy: boolean;
   antigravityBusy: boolean;
@@ -2057,13 +1897,6 @@ interface IntegrationsViewProps {
   cursorBusy: boolean;
   grokBusy: boolean;
   openCodeGoBusy: boolean;
-  copilotError: string | null;
-  codexError: string | null;
-  antigravityError: string | null;
-  claudeError: string | null;
-  kiroError: string | null;
-  cursorError: string | null;
-  grokError: string | null;
   copilotLogin: GitHubCopilotOAuthStartResponse | null;
   codexLogin: CodexOAuthStartResponse | null;
   antigravityLogin: AntigravityOAuthStartResponse | null;
@@ -2108,7 +1941,6 @@ interface IntegrationsViewProps {
   onCancelGrokAuth: () => void;
   onClaudeCallbackInputChange: (value: string) => void;
   onClaudeEmailHintChange: (value: string) => void;
-  openCodeGoError: string | null;
   openCodeGoFormOpen: boolean;
   onStartOpenCodeGo: () => void;
   onAddOpenCodeGo: (apiKey: string, name: string) => Promise<boolean>;
@@ -2117,6 +1949,7 @@ interface IntegrationsViewProps {
 }
 
 function IntegrationsView({
+  onDashboard, onSettings, focusOpenCodeGo,
   loading,
   failures,
   providers,
@@ -2128,13 +1961,6 @@ function IntegrationsView({
   cursorBusy,
   grokBusy,
   openCodeGoBusy,
-  copilotError,
-  codexError,
-  antigravityError,
-  claudeError,
-  kiroError,
-  cursorError,
-  grokError,
   copilotLogin,
   codexLogin,
   antigravityLogin,
@@ -2179,7 +2005,6 @@ function IntegrationsView({
   onCancelGrokAuth,
   onClaudeCallbackInputChange,
   onClaudeEmailHintChange,
-  openCodeGoError,
   openCodeGoFormOpen,
   onStartOpenCodeGo,
   onAddOpenCodeGo,
@@ -2187,19 +2012,14 @@ function IntegrationsView({
   onOpenOpenCodeGoConsole,
 }: IntegrationsViewProps) {
   return (
-    <PageLayout title="Integrations">
+    <PageLayout title="Integrations" onDashboard={onDashboard} onSettings={onSettings}>
       {!loading && <AccountLoadWarning failures={failures} />}
-      {copilotError ? <p className="account-panel__error">{copilotError}</p> : null}
-      {codexError ? <p className="account-panel__error">{codexError}</p> : null}
-      {antigravityError ? <p className="account-panel__error">{antigravityError}</p> : null}
-      {claudeError ? <p className="account-panel__error">{claudeError}</p> : null}
-      {kiroError ? <p className="account-panel__error">{kiroError}</p> : null}
-      {cursorError ? <p className="account-panel__error">{cursorError}</p> : null}
-      {grokError ? <p className="account-panel__error">{grokError}</p> : null}
-      {openCodeGoError ? <p className="account-panel__error">{openCodeGoError}</p> : null}
+      {PROVIDERS.map(({ key }) => providers[key].error && (
+        <p key={key} data-error={key} role="alert" className="account-panel__error">{providers[key].error}</p>
+      ))}
 
       {copilotLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="githubCopilot">
           <div>
             <span className="auth-panel__label">GitHub device code</span>
             <strong>{copilotLogin.userCode}</strong>
@@ -2221,7 +2041,7 @@ function IntegrationsView({
       ) : null}
 
       {codexLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="codex">
           <div>
             <span className="auth-panel__label">Codex browser login</span>
             <strong>OpenAI</strong>
@@ -2243,7 +2063,7 @@ function IntegrationsView({
       ) : null}
 
       {antigravityLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="antigravity">
           <div>
             <span className="auth-panel__label">Antigravity Google login</span>
             <strong>Google</strong>
@@ -2265,7 +2085,7 @@ function IntegrationsView({
       ) : null}
 
       {claudeLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="claude">
           <div>
             <span className="auth-panel__label">Claude Code OAuth</span>
             <strong>Claude</strong>
@@ -2312,7 +2132,7 @@ function IntegrationsView({
       ) : null}
 
       {kiroLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="kiro">
           <div>
             <span className="auth-panel__label">Kiro browser login</span>
             <strong>Kiro</strong>
@@ -2334,7 +2154,7 @@ function IntegrationsView({
       ) : null}
 
       {cursorLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="cursor">
           <div>
             <span className="auth-panel__label">Cursor browser login</span>
             <strong>Cursor</strong>
@@ -2356,7 +2176,7 @@ function IntegrationsView({
       ) : null}
 
       {grokLogin ? (
-        <div className="auth-panel">
+        <div className="auth-panel" data-auth="grok">
           <div>
             <span className="auth-panel__label">Grok device code</span>
             <strong>{grokLogin.userCode}</strong>
@@ -2379,6 +2199,7 @@ function IntegrationsView({
 
       {openCodeGoFormOpen ? (
         <OpenCodeGoKeyForm
+          autoFocus={focusOpenCodeGo}
           busy={openCodeGoBusy}
           onOpenConsole={onOpenOpenCodeGoConsole}
           onSubmit={onAddOpenCodeGo}
@@ -2406,7 +2227,7 @@ function IntegrationsView({
             else status = `${count} ${isCodex || isAntigravity ? 'imported' : 'connected'}`;
           }
           return (
-            <article className="integration-row" key={integration.name}>
+            <article className="integration-row" data-row={key} key={integration.name}>
               <div className="integration-row__icon">
                 <BrandIcon src={integration.iconPath} alt="" />
               </div>
