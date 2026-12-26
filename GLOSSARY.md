@@ -2,7 +2,21 @@
 
 Quota tracks usage and allowances across accounts from multiple providers.
 
-## Language
+## Accounts
+
+**Provider**
+
+A service that reports usage for one or more accounts. Quota supports Codex and Cursor.
+
+**Account**
+
+A connection to one **Provider** that Quota tracks separately. Two accounts with the same provider can have different allowances and refresh schedules.
+
+**Pinned Account**
+
+An **Account** selected for the dashboard. Hiding a provider's section keeps its accounts pinned. Unpinning an account pauses its **Auto Refresh**.
+
+## Usage and limits
 
 **Quota Window**
 
@@ -31,3 +45,13 @@ The provider explicitly identifies the allowance for a **Usage Metric** as unlim
 **Disabled**
 
 The provider explicitly marks the feature associated with a **Usage Metric** as turned off for the account.
+
+## Refresh
+
+**Usage Refresh**
+
+A request to a **Provider** for the latest usage of an **Account**. Reading a saved measurement leaves its timestamp unchanged.
+
+**Auto Refresh**
+
+Periodic **Usage Refresh** at an interval chosen for an account. A **Pinned Account** can also refresh once at startup with **Auto Refresh** turned off.
