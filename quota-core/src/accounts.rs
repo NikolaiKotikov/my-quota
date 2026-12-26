@@ -3,6 +3,21 @@
 use serde::{de::DeserializeOwned, Serialize};
 use std::{fs, io::ErrorKind, path::Path};
 
+/// A reconnect is bound to the account that started it. Check the provider's
+/// result before any upsert, including writes to a different existing account.
+pub fn verify_reauthentication(
+    expected_id: Option<&str>,
+    received_id: &str,
+    matches_saved_account: impl FnOnce() -> Result<bool, String>,
+) -> Result<(), String> {
+    if let Some(id) = expected_id {
+        if id != received_id || !matches_saved_account()? {
+            return Err("REAUTH_ACCOUNT_MISMATCH".into());
+        }
+    }
+    Ok(())
+}
+
 /// Only a missing index means a provider has never been configured.
 pub fn read_index<T: DeserializeOwned>(path: &Path, empty: fn() -> T) -> Result<T, String> {
     let content = match fs::read(path) {

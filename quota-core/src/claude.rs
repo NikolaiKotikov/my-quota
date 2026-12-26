@@ -1,4 +1,4 @@
-use crate::accounts::{read_index, AccountList};
+use crate::accounts::{read_index, verify_reauthentication, AccountList};
 use crate::refresh_http;
 use base64::Engine;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
@@ -131,6 +131,7 @@ pub struct ClaudeOAuthStartResponse {
 #[derive(Debug, Clone)]
 struct PendingClaudeOAuth {
     login_id: String,
+    expected_account_id: Option<String>,
     state: String,
     code_verifier: String,
     expires_at: i64,
@@ -156,12 +157,19 @@ pub fn list_claude_accounts_with_status() -> Result<AccountList<ClaudeAccountSum
 }
 
 pub fn claude_oauth_login_start() -> Result<ClaudeOAuthStartResponse, String> {
+    claude_oauth_login_start_for_account(None)
+}
+
+pub fn claude_oauth_login_start_for_account(
+    expected_account_id: Option<String>,
+) -> Result<ClaudeOAuthStartResponse, String> {
     let login_id = generate_base64url_token();
     let state = generate_base64url_token();
     let code_verifier = generate_base64url_token();
     let start = build_oauth_start(&login_id, &state, &code_verifier)?;
     set_pending_oauth(Some(PendingClaudeOAuth {
         login_id: login_id.clone(),
+        expected_account_id,
         state,
         code_verifier,
         expires_at: start.expires_at,
@@ -190,14 +198,17 @@ pub async fn claude_oauth_login_complete(
         "Claude OAuth token response did not include an access token.".to_string()
     })?;
     let profile = request_oauth_profile(&access_token).await.ok();
-    let summary = upsert_token_response_in(
+    let result = upsert_token_response_in(
         &quota_storage_dir()?,
         &token_response,
         profile.as_ref(),
         email_hint.as_deref(),
-    )?;
-    set_pending_oauth(None);
-    Ok(summary)
+        pending.expected_account_id.as_deref(),
+    );
+    if result.is_ok() || pending.expected_account_id.is_some() {
+        set_pending_oauth(None);
+    }
+    result
 }
 
 pub fn claude_oauth_login_cancel(login_id: Option<String>) -> Result<(), String> {
@@ -278,7 +289,7 @@ pub fn apply_claude_token_response_for_test(
     response: &Value,
     profile: Option<&Value>,
 ) -> Result<ClaudeAccountSummary, String> {
-    upsert_token_response_in(storage_dir, response, profile, None)
+    upsert_token_response_in(storage_dir, response, profile, None, None)
 }
 
 fn now_timestamp() -> i64 {
@@ -551,6 +562,7 @@ fn upsert_token_response_in(
     response: &Value,
     profile: Option<&Value>,
     email_hint: Option<&str>,
+    expected_account_id: Option<&str>,
 ) -> Result<ClaudeAccountSummary, String> {
     let token_response: ClaudeTokenResponse = serde_json::from_value(response.clone())
         .map_err(|err| format!("Could not parse Claude token response: {}", err))?;
@@ -575,7 +587,10 @@ fn upsert_token_response_in(
         profile.and_then(|value| read_string_path(value, &["account", "email"])),
         profile.and_then(|value| read_string_path(value, &["account", "email_address"])),
         read_string_path(response, &["account", "email_address"]),
-        email_hint.and_then(|value| normalize_optional(Some(value.to_string()))),
+        // A user-supplied hint cannot establish who signed in during a reconnect.
+        email_hint
+            .filter(|_| expected_account_id.is_none())
+            .and_then(|value| normalize_optional(Some(value.to_string()))),
     ])
     .ok_or_else(|| "Claude OAuth response did not include an email.".to_string())?;
     let organization_uuid = first_non_empty([
@@ -645,6 +660,10 @@ fn upsert_token_response_in(
         last_used: now,
     };
 
+    verify_reauthentication(expected_account_id, &account.id, || {
+        let saved = load_account_in(storage_dir, &account.id)?;
+        Ok(saved.id == account.id)
+    })?;
     upsert_account_in(storage_dir, account)
 }
 
@@ -1053,4 +1072,33 @@ impl StoredClaudeAccount {
             last_used: self.last_used,
         }
     }
+}
+
+#[test]
+fn claude_reconnect_requires_a_matching_provider_identity() {
+    use serde_json::json;
+    let dir =
+        std::env::temp_dir().join(format!("quota-claude-reconnect-{}", rand::random::<u64>()));
+    let mut response = json!({
+        "access_token": "old",
+        "account": { "uuid": "member", "email_address": "dev@example.org" },
+        "organization": { "uuid": "personal" }
+    });
+    let target = upsert_token_response_in(&dir, &response, None, None, None).unwrap();
+    let path = account_path_in(&dir, &target.id);
+    let before = fs::read(&path).unwrap();
+    let reconnect = |value: &Value| {
+        upsert_token_response_in(&dir, value, None, Some("dev@example.org"), Some(&target.id))
+    };
+    response["access_token"] = json!("renewed");
+    response["organization"]["uuid"] = json!("another");
+    assert_eq!(reconnect(&response).unwrap_err(), "REAUTH_ACCOUNT_MISMATCH");
+    response["organization"]["uuid"] = json!("personal");
+    response["account"]["email_address"] = Value::Null;
+    assert!(reconnect(&response).is_err());
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(load_index_in(&dir).unwrap().account_ids.len(), 1);
+    response["account"]["email_address"] = json!("dev@example.org");
+    assert_eq!(reconnect(&response).unwrap().id, target.id);
+    fs::remove_dir_all(dir).unwrap();
 }

@@ -5,6 +5,7 @@ import {
   supportsRefresh, type AccountSettings, type QuotaAccount,
 } from './accountRefresh';
 import type { TrayProviderKey } from './trayRows';
+import { defaultAccountUrl, type AccountBrowserSettings } from './browserLink';
 
 interface ProviderSnapshot<T> {
   accounts: T[];
@@ -183,6 +184,14 @@ export function useProviderAccounts<T extends QuotaAccount>(
     }
   }
 
+  function browserSettings(account: QuotaAccount): AccountBrowserSettings {
+    return {
+      defaultUrl: defaultAccountUrl(provider, account),
+      link: settings.get(account.id)?.browserLink,
+      save: (browserLink) => updateSettings(account.id, { browserLink }),
+    };
+  }
+
   function cardActions(account: T) {
     const { id } = account;
     const prefs = settings.get(id) ?? DEFAULT_SETTINGS;
@@ -209,6 +218,6 @@ export function useProviderAccounts<T extends QuotaAccount>(
     loadError, retrying,
     retry: async () => { await read('retry'); },
     refreshDisabled: working || !accounts.some((a) => canRefresh(a) && !refreshing.has(a.id)),
-    refreshAll, refreshOne, runDue, cardActions,
+    refreshAll, refreshOne, runDue, cardActions, browserSettings,
   };
 }

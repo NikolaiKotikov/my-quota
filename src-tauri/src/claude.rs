@@ -16,8 +16,10 @@ pub fn list_claude_accounts() -> Result<AccountList<ClaudeAccountSummary>, Strin
 }
 
 #[tauri::command]
-pub fn claude_oauth_login_start() -> Result<ClaudeOAuthStartResponse, String> {
-    quota_core::claude::claude_oauth_login_start()
+pub fn claude_oauth_login_start(
+    expected_account_id: Option<String>,
+) -> Result<ClaudeOAuthStartResponse, String> {
+    quota_core::claude::claude_oauth_login_start_for_account(expected_account_id)
 }
 
 #[tauri::command]

@@ -47,8 +47,8 @@ export function importCodexFromLocal() {
   return invoke<CodexAccountSummary>('import_codex_from_local');
 }
 
-export function startCodexOAuthLogin() {
-  return invoke<CodexOAuthStartResponse>('codex_oauth_login_start');
+export function startCodexOAuthLogin(expectedAccountId?: string) {
+  return invoke<CodexOAuthStartResponse>('codex_oauth_login_start', { expectedAccountId });
 }
 
 export function completeCodexOAuthLogin(loginId: string) {

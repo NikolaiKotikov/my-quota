@@ -35,6 +35,7 @@ export async function mount(t, responses, setup) {
     }
     commands.push(command);
     if (command === 'get_startup_window_size' && !responses[command]) return startupWindow;
+    if (command === 'list_chrome_profiles') return responses[command]?.(args) ?? [];
     if (command.startsWith('list_')) {
       const result = await (responses[command]?.(args) ?? empty);
       for (const account of result.accounts) {

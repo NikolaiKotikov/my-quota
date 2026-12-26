@@ -1,5 +1,5 @@
 use base64::Engine;
-use quota_core::accounts::{read_index, AccountList};
+use quota_core::accounts::{read_index, verify_reauthentication, AccountList};
 use quota_core::refresh_http;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
@@ -151,6 +151,7 @@ pub struct GrokOAuthStartResponse {
 #[derive(Debug, Clone)]
 struct PendingGrokOAuth {
     login_id: String,
+    expected_account_id: Option<String>,
     device_code: String,
     interval_seconds: i64,
     expires_at: i64,
@@ -278,12 +279,15 @@ pub fn import_grok_from_local() -> Result<Vec<GrokAccountSummary>, String> {
 }
 
 #[tauri::command]
-pub async fn grok_oauth_login_start() -> Result<GrokOAuthStartResponse, String> {
+pub async fn grok_oauth_login_start(
+    expected_account_id: Option<String>,
+) -> Result<GrokOAuthStartResponse, String> {
     let login_id = generate_base64url_token();
     let device = request_device_code().await?;
     let start = build_oauth_start(&login_id, &device);
     set_pending_oauth(Some(PendingGrokOAuth {
         login_id: start.login_id.clone(),
+        expected_account_id,
         device_code: device.device_code,
         interval_seconds: device.interval.unwrap_or(5).max(1),
         expires_at: start.expires_at,
@@ -301,8 +305,16 @@ pub async fn grok_oauth_login_complete(login_id: String) -> Result<GrokAccountSu
 
     let response = poll_device_token(&pending).await?;
     let storage_dir = quota_storage_dir()?;
-    let summary = upsert_token_response_in(&storage_dir, &response).await?;
-    set_pending_oauth(None);
+    let result = upsert_token_response_in(
+        &storage_dir,
+        &response,
+        pending.expected_account_id.as_deref(),
+    )
+    .await;
+    if result.is_ok() || pending.expected_account_id.is_some() {
+        set_pending_oauth(None);
+    }
+    let summary = result?;
     refresh_account_in(&storage_dir, &summary.id).await
 }
 
@@ -739,6 +751,7 @@ fn upsert_account_in(
 async fn upsert_token_response_in(
     storage_dir: &Path,
     response: &GrokTokenResponse,
+    expected_account_id: Option<&str>,
 ) -> Result<GrokAccountSummary, String> {
     if let Some(error) = response.error.as_deref() {
         let description = response
@@ -817,6 +830,25 @@ async fn upsert_token_response_in(
         last_used: now,
     };
 
+    save_login_in(storage_dir, account, expected_account_id)
+}
+
+fn save_login_in(
+    storage_dir: &Path,
+    account: StoredGrokAccount,
+    expected_account_id: Option<&str>,
+) -> Result<GrokAccountSummary, String> {
+    // The local id includes the principal. Check the workspace separately.
+    verify_reauthentication(expected_account_id, &account.id, || {
+        let saved = load_account_in(storage_dir, &account.id)?;
+        Ok(saved.id == account.id
+            && (saved.principal_id.is_some()
+                || saved.user_id.is_none()
+                || saved.user_id == account.user_id)
+            && (saved.team_id.is_none() || saved.team_id == account.team_id)
+            && (saved.organization_id.is_none()
+                || saved.organization_id == account.organization_id))
+    })?;
     upsert_account_in(storage_dir, account)
 }
 
@@ -1330,7 +1362,8 @@ fn decode_jwt_payload(token: &str) -> Result<GrokJwtPayload, String> {
 
 fn build_account_id(email: &str, principal_id: Option<&str>) -> String {
     let mut seed = email.trim().to_lowercase();
-    if let Some(value) = principal_id.and_then(|value| normalize_optional(Some(value.to_string()))) {
+    if let Some(value) = principal_id.and_then(|value| normalize_optional(Some(value.to_string())))
+    {
         seed.push('|');
         seed.push_str(&value);
     }
@@ -1367,4 +1400,25 @@ impl StoredGrokAccount {
             last_used: self.last_used,
         }
     }
+}
+
+#[test]
+fn grok_reconnect_checks_the_account_and_team_before_saving() {
+    let dir = std::env::temp_dir().join(format!("quota-grok-reconnect-{}", rand::random::<u64>()));
+    let entry = serde_json::from_value(serde_json::json!({
+        "key": "original", "email": "dev@example.org",
+        "principal_id": "member", "team_id": "personal"
+    }))
+    .unwrap();
+    let account = build_account_from_auth_entry("test", entry).unwrap();
+    let original = save_login_in(&dir, account.clone(), None).unwrap();
+    let path = account_path_in(&dir, &original.id);
+    let before = fs::read(&path).unwrap();
+    let mut other = account.clone();
+    other.team_id = Some("work".into());
+    let err = save_login_in(&dir, other, Some(&original.id)).unwrap_err();
+    assert_eq!(err, "REAUTH_ACCOUNT_MISMATCH");
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert!(save_login_in(&dir, account, Some(&original.id)).is_ok());
+    fs::remove_dir_all(dir).unwrap();
 }

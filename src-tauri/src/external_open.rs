@@ -12,6 +12,8 @@
 
 use std::process::{Command, Stdio};
 
+use crate::chrome;
+
 #[cfg(target_os = "linux")]
 use std::ffi::OsStr;
 
@@ -72,10 +74,14 @@ fn https_host(url: &str) -> Option<&str> {
     Some(authority.split(':').next().unwrap_or(authority))
 }
 
+fn contains_control_characters(url: &str) -> bool {
+    url.chars().any(char::is_control)
+}
+
 /// Only allow-listed `https` sign-in URLs are ever handed to a launcher, so a
 /// crafted value cannot turn into a local file or a command line option.
 fn validate_url(url: &str) -> Result<(), String> {
-    if url.contains(['\n', '\r', '\0']) {
+    if contains_control_characters(url) {
         return Err("Refusing to open a URL containing control characters.".to_string());
     }
 
@@ -84,7 +90,55 @@ fn validate_url(url: &str) -> Result<(), String> {
     };
 
     if !ALLOWED_HOSTS.contains(&host) {
-        return Err(format!("Refusing to open an unexpected sign-in host: {host}"));
+        return Err(format!(
+            "Refusing to open an unexpected sign-in host: {host}"
+        ));
+    }
+
+    Ok(())
+}
+
+fn invalid_account_url() -> String {
+    "Refusing to open a URL that is not a valid https address.".to_string()
+}
+
+/// User-facing account links may point at any HTTPS host, but the original
+/// string must already be an absolute `https://` URL with a non-empty authority
+/// and without credentials, backslashes, or control characters. The parser is
+/// not allowed to repair a fuzzy value into a different URL.
+fn validate_account_url(url: &str) -> Result<(), String> {
+    if contains_control_characters(url) {
+        return Err("Refusing to open a URL containing control characters.".to_string());
+    }
+
+    if url.contains('\\') {
+        return Err(invalid_account_url());
+    }
+
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(invalid_account_url());
+    };
+
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return Err("Refusing to open a URL that contains credentials.".to_string());
+    }
+    if authority.is_empty() || authority.chars().any(char::is_whitespace) {
+        return Err(invalid_account_url());
+    }
+
+    let parsed = tauri::Url::parse(url).map_err(|_| invalid_account_url())?;
+
+    if parsed.cannot_be_a_base() || parsed.scheme() != "https" {
+        return Err(invalid_account_url());
+    }
+
+    if parsed.host_str().map(str::is_empty).unwrap_or(true) {
+        return Err(invalid_account_url());
+    }
+
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Refusing to open a URL that contains credentials.".to_string());
     }
 
     Ok(())
@@ -169,32 +223,61 @@ fn launcher_commands(url: &str) -> Vec<Command> {
 
 #[cfg(target_os = "windows")]
 fn launcher_commands(url: &str) -> Vec<Command> {
-    let mut cmd = Command::new("cmd");
-    cmd.args(["/C", "start", "", url]);
-    vec![cmd]
+    // `cmd /C start` would re-parse `&` and other query characters. `rundll32`
+    // receives the URL as its own argument and does not go through a shell.
+    let mut rundll = Command::new("rundll32");
+    rundll.args(["url.dll,FileProtocolHandler", url]);
+    vec![rundll]
 }
 
-/// Opens `url` in the user's default browser.
+/// Opens `url` in the user's default browser, optionally in a Chrome profile.
 ///
 /// Returns an error when every launcher failed, so the UI can tell the user to
 /// copy the link instead of leaving the click silently unanswered.
 #[tauri::command]
-pub async fn open_external_url(url: String) -> Result<(), String> {
+pub async fn open_external_url(url: String, profile_id: Option<String>) -> Result<(), String> {
     validate_url(&url)?;
+    open_validated_url(url, profile_id).await
+}
 
+/// Opens a user account URL. Unlike [`open_external_url`], any HTTPS host is
+/// allowed after the original string and the URL parser both accept it.
+#[tauri::command]
+pub async fn open_account_url(url: String, profile_id: Option<String>) -> Result<(), String> {
+    validate_account_url(&url)?;
+    open_validated_url(url, profile_id).await
+}
+
+async fn open_validated_url(url: String, profile_id: Option<String>) -> Result<(), String> {
     // A cold browser can keep the launcher busy for a few seconds, so this
-    // waits off the main thread.
-    tauri::async_runtime::spawn_blocking(move || spawn_launchers(&url))
-        .await
-        .map_err(|error| format!("Browser launch task failed: {error}"))?
+    // waits off the main thread. Chrome itself is spawned without waiting.
+    tauri::async_runtime::spawn_blocking(move || {
+        open_validated_url_blocking(&url, profile_id.as_deref())
+    })
+    .await
+    .map_err(|error| format!("Browser launch task failed: {error}"))?
+}
+
+fn open_validated_url_blocking(url: &str, profile_id: Option<&str>) -> Result<(), String> {
+    match profile_id {
+        Some(profile_id) => {
+            let chrome_exe = chrome::require_profile(profile_id)?;
+            chrome::spawn_chrome(&chrome_exe, profile_id, url)
+        }
+        None => spawn_launchers(url),
+    }
 }
 
 /// Runs the launcher candidates in order. Public so the integration tests can
 /// drive the real launch path against a stub launcher.
 pub fn spawn_launchers(url: &str) -> Result<(), String> {
+    spawn_commands(launcher_commands(url))
+}
+
+fn spawn_commands(commands: Vec<Command>) -> Result<(), String> {
     let mut failures = Vec::new();
 
-    for mut command in launcher_commands(url) {
+    for mut command in commands {
         let program = command.get_program().to_string_lossy().into_owned();
         sanitize_appimage_env(&mut command);
         command
@@ -252,7 +335,10 @@ mod tests {
 
     #[test]
     fn reads_the_host_without_port_or_path() {
-        assert_eq!(https_host("https://claude.com:443/a/b?c=1"), Some("claude.com"));
+        assert_eq!(
+            https_host("https://claude.com:443/a/b?c=1"),
+            Some("claude.com")
+        );
         assert_eq!(https_host("https://claude.com"), Some("claude.com"));
         assert_eq!(https_host("https://"), None);
     }
@@ -260,6 +346,60 @@ mod tests {
     #[test]
     fn rejects_control_characters() {
         assert!(validate_url("https://example.com\nrm -rf /").is_err());
+        assert!(validate_account_url("https://example.com\nrm -rf /").is_err());
+    }
+
+    #[test]
+    fn account_urls_allow_any_https_host_and_keep_query_and_fragment() {
+        assert!(
+            validate_account_url("https://example.com/account?tab=billing&x=1#section").is_ok()
+        );
+        assert!(validate_account_url("https://github.com/login/device").is_ok());
+        let parsed =
+            tauri::Url::parse("https://example.com/account?tab=billing&x=1#section").unwrap();
+        assert_eq!(parsed.query(), Some("tab=billing&x=1"));
+        assert_eq!(parsed.fragment(), Some("section"));
+    }
+
+    #[test]
+    fn account_urls_reject_non_https_credentials_and_relative_values() {
+        assert!(validate_account_url("http://example.com/account").is_err());
+        assert!(validate_account_url("file:///etc/passwd").is_err());
+        assert!(validate_account_url("/tmp/evil.desktop").is_err());
+        assert!(validate_account_url("--load-modules=/tmp/evil.so").is_err());
+        assert!(validate_account_url("https://user:secret@example.com/account").is_err());
+        assert!(validate_account_url("https://user@example.com/account").is_err());
+        let error =
+            validate_account_url("https://user:secret@example.com/private?token=abc").unwrap_err();
+        assert!(!error.contains("secret"));
+        assert!(!error.contains("token=abc"));
+        assert!(!error.contains("example.com"));
+    }
+
+    #[test]
+    fn account_urls_require_an_explicit_https_authority() {
+        for url in [
+            "HTTPS://example.com/account",
+            "https:example.com/account",
+            "https:/example.com/account",
+            "https://",
+            "https:///path",
+            "https:\\\\example.com/account",
+            "https://example.com\\account",
+            "https://example.com\\@evil.example",
+        ] {
+            assert!(
+                validate_account_url(url).is_err(),
+                "fuzzy or repaired URL must be rejected: {url:?}"
+            );
+        }
+        assert!(validate_account_url("https://example.com/account?tab=1#top").is_ok());
+    }
+
+    #[test]
+    fn sign_in_urls_still_reject_unknown_hosts_even_when_https() {
+        assert!(validate_url("https://example.com/account").is_err());
+        assert!(validate_account_url("https://example.com/account").is_ok());
     }
 
     #[cfg(target_os = "linux")]

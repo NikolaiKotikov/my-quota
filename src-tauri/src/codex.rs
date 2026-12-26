@@ -1,5 +1,5 @@
 use base64::Engine;
-use quota_core::accounts::{read_index, AccountList};
+use quota_core::accounts::{read_index, verify_reauthentication, AccountList};
 use quota_core::refresh_http;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
@@ -143,6 +143,7 @@ pub struct CodexOAuthStartResponse {
 #[derive(Debug, Clone)]
 struct PendingCodexOAuth {
     login_id: String,
+    expected_account_id: Option<String>,
     redirect_uri: String,
     code_verifier: String,
     state: String,
@@ -240,7 +241,9 @@ pub fn import_codex_from_local() -> Result<CodexAccountSummary, String> {
 }
 
 #[tauri::command]
-pub fn codex_oauth_login_start() -> Result<CodexOAuthStartResponse, String> {
+pub fn codex_oauth_login_start(
+    expected_account_id: Option<String>,
+) -> Result<CodexOAuthStartResponse, String> {
     let login_id = generate_base64url_token();
     let state = generate_base64url_token();
     let code_verifier = generate_base64url_token();
@@ -248,6 +251,7 @@ pub fn codex_oauth_login_start() -> Result<CodexOAuthStartResponse, String> {
     start_callback_listener(CODEX_OAUTH_CALLBACK_PORT)?;
     set_pending_oauth(Some(PendingCodexOAuth {
         login_id: start.login_id.clone(),
+        expected_account_id,
         redirect_uri: start.callback_url.clone(),
         code_verifier,
         state,
@@ -269,9 +273,15 @@ pub async fn codex_oauth_login_complete(login_id: String) -> Result<CodexAccount
         .clone()
         .ok_or_else(|| "Codex OAuth callback has not arrived yet.".to_string())?;
     let response = exchange_oauth_code(&pending, &code).await?;
-    let summary = upsert_token_response_in(&quota_storage_dir()?, None, &response)?;
-    set_pending_oauth(None);
-    Ok(summary)
+    let result = upsert_token_response_in(
+        &quota_storage_dir()?,
+        TokenSource::Login(pending.expected_account_id.as_deref()),
+        &response,
+    );
+    if result.is_ok() || pending.expected_account_id.is_some() {
+        set_pending_oauth(None);
+    }
+    result
 }
 
 #[tauri::command]
@@ -336,7 +346,7 @@ pub fn apply_codex_token_response_for_test(
     account_id: &str,
     response: &serde_json::Value,
 ) -> Result<CodexAccountSummary, String> {
-    upsert_token_response_in(storage_dir, Some(account_id), response)
+    upsert_token_response_in(storage_dir, TokenSource::Refresh(account_id), response)
 }
 
 pub fn build_codex_oauth_start_for_test(
@@ -787,9 +797,14 @@ fn upsert_account_in(
     Ok(account.to_summary())
 }
 
+enum TokenSource<'a> {
+    Login(Option<&'a str>),
+    Refresh(&'a str),
+}
+
 fn upsert_token_response_in(
     storage_dir: &Path,
-    existing_account_id: Option<&str>,
+    source: TokenSource<'_>,
     response: &serde_json::Value,
 ) -> Result<CodexAccountSummary, String> {
     let token_response: CodexTokenResponse = serde_json::from_value(response.clone())
@@ -809,9 +824,12 @@ fn upsert_token_response_in(
         .access_token
         .and_then(|value| normalize_optional(Some(value)))
         .ok_or_else(|| "Codex token response did not include an access_token".to_string())?;
-    let existing = existing_account_id
-        .map(|id| load_account_in(storage_dir, id))
-        .transpose()?;
+    // Interactive sign-in must derive the identity exclusively from the new
+    // credentials. Only background token rotation may reuse the old claims.
+    let existing = match source {
+        TokenSource::Refresh(id) => Some(load_account_in(storage_dir, id)?),
+        TokenSource::Login(_) => None,
+    };
     let refresh_token = normalize_optional(token_response.refresh_token)
         .or_else(|| existing.as_ref()?.tokens.as_ref()?.refresh_token.clone());
     let mut account = build_oauth_account(CodexAuthTokens {
@@ -821,6 +839,13 @@ fn upsert_token_response_in(
         account_id: existing.as_ref().and_then(|item| item.account_id.clone()),
     })?;
 
+    if let TokenSource::Login(expected) = source {
+        verify_reauthentication(expected, &account.id, || {
+            let saved = load_account_in(storage_dir, &account.id)?;
+            Ok(saved.id == account.id
+                && (saved.user_id.is_none() || saved.user_id == account.user_id))
+        })?;
+    }
     if let Some(previous) = existing {
         // Token rotation does not add an account. Retain the local identity, usage
         // and settings even if optional claims disappear from the new token.
@@ -995,8 +1020,9 @@ async fn refresh_account_tokens(
         .and_then(|tokens| normalize_optional(tokens.refresh_token.clone()))
         .ok_or(CodexTokenRefreshError::ReauthenticationRequired)?;
     let response = request_token_refresh(&refresh_token).await?;
-    let summary = upsert_token_response_in(storage_dir, Some(&account.id), &response)
-        .map_err(CodexTokenRefreshError::Other)?;
+    let summary =
+        upsert_token_response_in(storage_dir, TokenSource::Refresh(&account.id), &response)
+            .map_err(CodexTokenRefreshError::Other)?;
     load_account_in(storage_dir, &summary.id).map_err(CodexTokenRefreshError::Other)
 }
 
@@ -1207,4 +1233,45 @@ impl StoredCodexAccount {
             last_used: self.last_used,
         }
     }
+}
+
+#[test]
+fn codex_reconnect_cannot_overwrite_a_different_account_or_add_a_new_one() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("quota-codex-reconnect-{}", rand::random::<u64>()));
+    let login = |org: &str, token: &str, expected: Option<&str>| {
+        let payload = json!({
+            "email": "dev@example.org",
+            "https://api.openai.com/auth": { "account_id": "id", "organization_id": org }
+        });
+        let body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string());
+        upsert_token_response_in(
+            &dir,
+            TokenSource::Login(expected),
+            &json!({ "id_token": format!("header.{body}.test"), "access_token": token }),
+        )
+    };
+    let personal = login("personal", "personal-token", None).unwrap();
+    let work = login("work", "work-token", None).unwrap();
+    let paths = [
+        index_path_in(&dir),
+        account_path_in(&dir, &personal.id),
+        account_path_in(&dir, &work.id),
+    ];
+    let snapshot = || paths.each_ref().map(|path| fs::read(path).unwrap());
+    let before = snapshot();
+    for org in ["work", "third"] {
+        let err = login(org, "unexpected", Some(&personal.id)).unwrap_err();
+        assert_eq!(err, "REAUTH_ACCOUNT_MISMATCH");
+        assert_eq!(snapshot(), before);
+    }
+    let result = login("personal", "renewed", Some(&personal.id)).unwrap();
+    assert_eq!(personal.id, result.id);
+    assert!(fs::read_to_string(&paths[1]).unwrap().contains("renewed"));
+    // The card was removed in another window while the browser was open.
+    fs::remove_file(&paths[1]).unwrap();
+    let error = login("personal", "late", Some(&personal.id)).unwrap_err();
+    assert!(error.starts_with("Could not read Codex account"));
+    assert!(!paths[1].exists());
+    fs::remove_dir_all(dir).unwrap();
 }

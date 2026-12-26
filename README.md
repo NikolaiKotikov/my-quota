@@ -47,6 +47,14 @@ Quota pins accounts by default and refreshes each pinned account once at launch,
 
 Open **View all accounts** to unpin, pin or remove an account. Unpinning pauses auto refresh and keeps the selected interval. Hiding a provider, collapsing a section or closing the window to the tray leaves the schedule running. Manual bulk refreshes include unpinned accounts.
 
+### Opening an account in a browser
+
+Click the email address or name on any desktop account card. On the first click, review the suggested HTTPS page, choose the default browser or a Google Chrome profile, and select **Save & Open**. For example, you can open a personal Codex account in one Chrome profile and a work account in another. Each card keeps its own link, even when two accounts share an email address.
+
+Use **⋮ → Browser settings** to edit the URL, choose **Ask every time** for Chrome, or reset the link. Quota follows updates to the suggested page until you save a custom URL. Browser settings stay on this device and are excluded from JSON exports. Removing an account clears its settings.
+
+The website uses the session already active in the selected Chrome profile. If the profile disappears, Quota asks you to choose another. **Reauthenticate** for Codex, Claude Code, and Grok opens the provider’s sign-in page using your browser preference and checks the account before saving new credentials.
+
 ### Settings
 
 ![Settings page](screenshots/settings_page.png)

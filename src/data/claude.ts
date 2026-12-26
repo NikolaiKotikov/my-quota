@@ -45,8 +45,8 @@ export function listClaudeAccounts() {
   return invokeAccountList<ClaudeAccountSummary>('list_claude_accounts');
 }
 
-export function startClaudeOAuthLogin() {
-  return invoke<ClaudeOAuthStartResponse>('claude_oauth_login_start');
+export function startClaudeOAuthLogin(expectedAccountId?: string) {
+  return invoke<ClaudeOAuthStartResponse>('claude_oauth_login_start', { expectedAccountId });
 }
 
 export function completeClaudeOAuthLogin(loginId: string, callbackOrCode: string, emailHint?: string | null) {

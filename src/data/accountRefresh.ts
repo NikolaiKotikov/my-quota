@@ -1,4 +1,5 @@
 import type { TrayProviderKey } from './trayRows';
+import { readBrowserLink, type BrowserLink } from './browserLink.ts';
 
 export const REFRESH_INTERVALS = [30, 60, 120, 300, 600, 900, 1800, 3600];
 
@@ -6,6 +7,7 @@ export interface AccountSettings {
   unpinned: boolean;
   enabled: boolean;
   intervalSeconds: number;
+  browserLink?: BrowserLink;
 }
 
 export const DEFAULT_SETTINGS: AccountSettings = { unpinned: false, enabled: false, intervalSeconds: 120 };
@@ -28,6 +30,7 @@ export function readAccountSettings(provider: TrayProviderKey) {
       if (!value || typeof value !== 'object') continue;
       const item = value as Partial<AccountSettings>;
       settings.set(id, {
+        browserLink: readBrowserLink(item.browserLink),
         unpinned: item.unpinned === true,
         enabled: item.enabled === true,
         intervalSeconds: item.intervalSeconds && REFRESH_INTERVALS.includes(item.intervalSeconds)

@@ -1,6 +1,6 @@
-import { EllipsisVertical, Pause, RefreshCcw } from 'lucide-react';
+import { EllipsisVertical, Globe, Pause, RefreshCcw } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { formatInterval, REFRESH_INTERVALS, type AccountSettings } from '../data/accountRefresh';
+import { DEFAULT_SETTINGS, formatInterval, REFRESH_INTERVALS, type AccountSettings } from '../data/accountRefresh';
 
 export interface RefreshActions {
   settings: AccountSettings;
@@ -11,21 +11,21 @@ export interface RefreshActions {
   onRefresh: () => void;
 }
 
-interface Props extends RefreshActions {
+interface Props {
   provider: string;
   busy: boolean;
+  refresh?: RefreshActions;
+  onBrowserSettings?: () => void;
 }
 
-export function AccountRefreshControls({
-  provider, busy, refreshing, requiresReauthentication, rateLimited, settings, onChange, onRefresh,
-}: Props) {
-  const { enabled, intervalSeconds, unpinned } = settings;
+export function AccountRefreshControls({ provider, busy, refresh, onBrowserSettings }: Props) {
+  const { enabled, intervalSeconds, unpinned } = refresh?.settings ?? DEFAULT_SETTINGS;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const id = useId();
   const pause = unpinned ? 'Paused until pinned to dashboard'
-    : requiresReauthentication ? 'Paused until reauthentication' : null;
+    : refresh?.requiresReauthentication ? 'Paused until reauthentication' : null;
   const active = enabled && !pause;
   const tooltip = active ? `Auto refresh every ${formatInterval(intervalSeconds)}` : 'Refresh now';
 
@@ -58,7 +58,7 @@ export function AccountRefreshControls({
       button.focus();
     };
     position();
-    panel.querySelector('input')?.focus({ preventScroll: true });
+    panel.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
     document.addEventListener('pointerdown', dismiss);
     document.addEventListener('focusin', dismiss);
     document.addEventListener('keydown', escape);
@@ -75,17 +75,19 @@ export function AccountRefreshControls({
 
   return (
     <>
-      <button
-        type="button"
-        className={active ? 'usage-card__refresh usage-card__refresh--active' : 'usage-card__refresh'}
-        onClick={onRefresh}
-        disabled={busy || rateLimited}
-        aria-label={`Refresh ${provider} account`}
-        aria-busy={refreshing}
-        title={refreshing ? 'Refreshing…' : rateLimited ? 'Waiting for provider rate limit' : tooltip}
-      >
-        <RefreshCcw size={15} className={refreshing ? 'account-spinner' : undefined} aria-hidden="true" />
-      </button>
+      {refresh && (
+        <button
+          type="button"
+          className={active ? 'usage-card__refresh usage-card__refresh--active' : 'usage-card__refresh'}
+          onClick={refresh.onRefresh}
+          disabled={busy || refresh.rateLimited}
+          aria-label={`Refresh ${provider} account`}
+          aria-busy={refresh.refreshing}
+          title={refresh.refreshing ? 'Refreshing…' : refresh.rateLimited ? 'Waiting for provider rate limit' : tooltip}
+        >
+          <RefreshCcw size={15} className={refresh.refreshing ? 'account-spinner' : undefined} aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         ref={trigger}
@@ -100,28 +102,41 @@ export function AccountRefreshControls({
       </button>
       {open && (
         <div ref={popover} className="refresh-popover" id={id} role="dialog" aria-label="Account settings">
-          <label className="refresh-popover__toggle">
-            Auto refresh
-            <input
-              type="checkbox"
-              role="switch"
-              checked={enabled}
-              onChange={(event) => onChange({ enabled: event.currentTarget.checked })}
-            />
-          </label>
-          <label className="refresh-popover__interval">
-            Interval
-            <select
-              value={intervalSeconds}
-              disabled={!enabled}
-              onChange={(event) => onChange({ intervalSeconds: Number(event.currentTarget.value) })}
-            >
-              {REFRESH_INTERVALS.map((seconds) => (
-                <option key={seconds} value={seconds}>{formatInterval(seconds)}</option>
-              ))}
-            </select>
-          </label>
-          {enabled && pause && <span className="refresh-popover__pause"><Pause size={13} />{pause}</span>}
+          {refresh && (
+            <>
+              <label className="refresh-popover__toggle">
+                Auto refresh
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={enabled}
+                  onChange={(event) => refresh.onChange({ enabled: event.currentTarget.checked })}
+                />
+              </label>
+              <label className="refresh-popover__interval">
+                Interval
+                <select
+                  value={intervalSeconds}
+                  disabled={!enabled}
+                  onChange={(event) => refresh.onChange({ intervalSeconds: Number(event.currentTarget.value) })}
+                >
+                  {REFRESH_INTERVALS.map((seconds) => (
+                    <option key={seconds} value={seconds}>{formatInterval(seconds)}</option>
+                  ))}
+                </select>
+              </label>
+              {enabled && pause && <span className="refresh-popover__pause"><Pause size={13} />{pause}</span>}
+            </>
+          )}
+          {onBrowserSettings && (
+            <button type="button" onClick={() => {
+              setOpen(false);
+              trigger.current?.focus({ preventScroll: true });
+              onBrowserSettings();
+            }}>
+              <Globe size={15} /> Browser settings
+            </button>
+          )}
         </div>
       )}
     </>

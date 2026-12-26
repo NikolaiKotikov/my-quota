@@ -27,6 +27,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { AccountLoadWarning, useStartupSpinner, type AccountLoadFailure, type ProviderLoadState } from './components/AccountLoading';
+import { useBrowserLinks } from './components/BrowserSettingsDialog';
 import { OpenCodeGoKeyForm } from './components/OpenCodeGoKeyForm';
 import { AccountsPageLayout, HeaderButton, PageLayout } from './components/PageLayout';
 import { ReauthenticationAlert } from './components/ReauthenticationAlert';
@@ -136,6 +137,8 @@ import { buildTrayUsageRows, type TrayProviderKey } from './data/trayRows';
 
 type ThemeMode = 'system' | 'dark' | 'light';
 type ProviderKey = TrayProviderKey;
+type ReconnectAccount = CodexAccountSummary | ClaudeAccountSummary | GrokAccountSummary;
+type Login<T> = T & { reconnect?: ReconnectAccount };
 
 const GITHUB_COPILOT_ICON = '/brand-icons/githubcopilot.svg';
 const CODEX_ICON = '/brand-icons/openai.svg';
@@ -430,6 +433,7 @@ function getDuplicateEmailIds(accounts: { id: string; email: string }[]) {
 }
 
 export function App() {
+  const browserLinks = useBrowserLinks();
   const {
     view, shellRef, dashboardRef, focusOpenCodeGo,
     openDashboard, openSettings, openAccounts, openIntegrations, showIntegration, showError, accountConnected,
@@ -463,12 +467,12 @@ export function App() {
     setAccounts: setOpenCodeGoAccounts, setBusy: setOpenCodeGoBusy, ...openCodeGo
   } = useProviderAccounts('opencodeGo', listOpenCodeGoAccounts, refreshOpenCodeGoAccount, deleteOpenCodeGoAccount);
   const [copilotLogin, setCopilotLogin] = useState<GitHubCopilotOAuthStartResponse | null>(null);
-  const [codexLogin, setCodexLogin] = useState<CodexOAuthStartResponse | null>(null);
+  const [codexLogin, setCodexLogin] = useState<Login<CodexOAuthStartResponse> | null>(null);
   const [antigravityLogin, setAntigravityLogin] = useState<AntigravityOAuthStartResponse | null>(null);
-  const [claudeLogin, setClaudeLogin] = useState<ClaudeOAuthStartResponse | null>(null);
+  const [claudeLogin, setClaudeLogin] = useState<Login<ClaudeOAuthStartResponse> | null>(null);
   const [kiroLogin, setKiroLogin] = useState<KiroOAuthStartResponse | null>(null);
   const [cursorLogin, setCursorLogin] = useState<CursorOAuthStartResponse | null>(null);
-  const [grokLogin, setGrokLogin] = useState<GrokOAuthStartResponse | null>(null);
+  const [grokLogin, setGrokLogin] = useState<Login<GrokOAuthStartResponse> | null>(null);
   const [claudeCallbackInput, setClaudeCallbackInput] = useState('');
   const [claudeEmailHint, setClaudeEmailHint] = useState('');
   const [openCodeGoFormOpen, setOpenCodeGoFormOpen] = useState(false);
@@ -569,15 +573,32 @@ export function App() {
   }, [usageDisplayMode]);
 
   function connectionFailed(key: ProviderKey, error: unknown) {
-    providers[key].setError(error instanceof Error ? error.message : String(error));
+    let message = error instanceof Error ? error.message : String(error);
+    if (message === 'REAUTH_ACCOUNT_MISMATCH') {
+      // The OAuth code has been consumed. Do not offer to submit it again.
+      if (key === 'codex') setCodexLogin(null);
+      if (key === 'grok') setGrokLogin(null);
+      if (key === 'claude') {
+        setClaudeLogin(null);
+        setClaudeCallbackInput('');
+        setClaudeEmailHint('');
+      }
+      message = 'You signed in with a different account. Please sign in with the account you are trying to reconnect.';
+    }
+    providers[key].setError(message);
     showError(key);
   }
 
-  async function openAuthUrl(key: ProviderKey, url?: string) {
+  async function openAuthUrl(key: ProviderKey, url?: string, reconnect?: ReconnectAccount) {
     if (!url) return;
+    providers[key].setError(null);
     try {
-      await openExternalUrl(url);
-      providers[key].setError(null);
+      const settings = reconnect && providers[key].browserSettings(reconnect);
+      if (settings?.link?.browser === 'chrome' && reconnect) {
+        await browserLinks.openAuth(settings, reconnect.email, url);
+      } else {
+        await openExternalUrl(url);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       connectionFailed(key, `Could not open the link automatically. Copy it into your browser instead. ${message}`);
@@ -667,10 +688,10 @@ export function App() {
     }
   }
 
-  async function startCodexAuth() {
+  async function startCodexAuth(reconnect?: CodexAccountSummary) {
     setCodexBusy(true);
     try {
-      setCodexLogin(await startCodexOAuthLogin());
+      setCodexLogin({ ...await startCodexOAuthLogin(reconnect?.id), reconnect });
       showIntegration('codex', 'auth');
       codex.setError(null);
     } catch (error) {
@@ -770,10 +791,10 @@ export function App() {
     }
   }
 
-  async function startClaudeAuth() {
+  async function startClaudeAuth(reconnect?: ClaudeAccountSummary) {
     setClaudeBusy(true);
     try {
-      setClaudeLogin(await startClaudeOAuthLogin());
+      setClaudeLogin({ ...await startClaudeOAuthLogin(reconnect?.id), reconnect });
       setClaudeCallbackInput('');
       setClaudeEmailHint('');
       showIntegration('claude', 'auth');
@@ -965,10 +986,10 @@ export function App() {
     for (const account of accounts) void grok.refreshOne(account);
   }
 
-  async function startGrokAuth() {
+  async function startGrokAuth(reconnect?: GrokAccountSummary) {
     setGrokBusy(true);
     try {
-      setGrokLogin(await startGrokOAuthLogin());
+      setGrokLogin({ ...await startGrokOAuthLogin(reconnect?.id), reconnect });
       showIntegration('grok', 'auth');
       grok.setError(null);
     } catch (error) {
@@ -980,6 +1001,7 @@ export function App() {
 
   async function openGrokAuthUrl() {
     if (!grokLogin) return;
+    if (grokLogin.reconnect) return openAuthUrl('grok', grokLogin.authUrl, grokLogin.reconnect);
     try {
       await openExternalUrl(grokLogin.authUrl);
       grok.setError(null);
@@ -1193,7 +1215,8 @@ export function App() {
       return provider.accounts.flatMap((account) => {
         const actions = provider.cardActions(account);
         if (dashboardMode && !actions.pinned) return [];
-        return [render(account, { ...actions, dashboardMode })];
+        const browser = browserLinks.actions(providers[key].browserSettings(account));
+        return [render(account, { ...actions, dashboardMode, browser })];
       });
     }
 
@@ -1202,7 +1225,7 @@ export function App() {
         return cards(copilot, (account, actions) => <CopilotUsageCard key={account.id} account={account} {...actions} />);
       case 'codex':
         return cards(codex, (account, actions) => (
-          <CodexUsageCard key={account.id} account={account} {...actions} onReauthenticate={startCodexAuth} />
+          <CodexUsageCard key={account.id} account={account} {...actions} onReauthenticate={() => startCodexAuth(account)} />
         ));
       case 'antigravity':
         return cards(antigravity, (account, actions) => <AntigravityUsageCard key={account.id} account={account} {...actions} />);
@@ -1210,7 +1233,7 @@ export function App() {
         const duplicates = getDuplicateEmailIds(claude.accounts);
         return cards(claude, (account, actions) => (
           <ClaudeUsageCard key={account.id} account={account} {...actions}
-            showOrganization={duplicates.has(account.id)} onReauthenticate={startClaudeAuth} />
+            showOrganization={duplicates.has(account.id)} onReauthenticate={() => startClaudeAuth(account)} />
         ));
       }
       case 'kiro':
@@ -1221,7 +1244,7 @@ export function App() {
         const duplicates = getDuplicateEmailIds(grok.accounts);
         return cards(grok, (account, actions) => (
           <GrokUsageCard key={account.id} account={account} {...actions}
-            showOrganization={duplicates.has(account.id)} onReauthenticate={startGrokAuth} />
+            showOrganization={duplicates.has(account.id)} onReauthenticate={() => startGrokAuth(account)} />
         ));
       }
       case 'opencodeGo':
@@ -1314,12 +1337,12 @@ export function App() {
             claudeCallbackInput={claudeCallbackInput}
             claudeEmailHint={claudeEmailHint}
             onStartCopilotAuth={startCopilotAuth}
-            onStartCodexAuth={startCodexAuth}
+            onStartCodexAuth={() => startCodexAuth()}
             onStartAntigravityAuth={startAntigravityAuth}
-            onStartClaudeAuth={startClaudeAuth}
+            onStartClaudeAuth={() => startClaudeAuth()}
             onStartKiroAuth={startKiroAuth}
             onStartCursorAuth={startCursorAuth}
-            onStartGrokAuth={startGrokAuth}
+            onStartGrokAuth={() => startGrokAuth()}
             onImportLocalCodex={importLocalCodex}
             onImportLocalAntigravity={importLocalAntigravity}
             onImportLocalKiro={importLocalKiro}
@@ -1328,9 +1351,9 @@ export function App() {
             onOpenCopilotAuthUrl={() => openAuthUrl(
               'githubCopilot', copilotLogin?.verificationUriComplete ?? copilotLogin?.verificationUri,
             )}
-            onOpenCodexAuthUrl={() => openAuthUrl('codex', codexLogin?.authUrl)}
+            onOpenCodexAuthUrl={() => openAuthUrl('codex', codexLogin?.authUrl, codexLogin?.reconnect)}
             onOpenAntigravityAuthUrl={() => openAuthUrl('antigravity', antigravityLogin?.authUrl)}
-            onOpenClaudeAuthUrl={() => openAuthUrl('claude', claudeLogin?.authUrl)}
+            onOpenClaudeAuthUrl={() => openAuthUrl('claude', claudeLogin?.authUrl, claudeLogin?.reconnect)}
             onOpenKiroAuthUrl={() => openAuthUrl('kiro', kiroLogin?.authUrl)}
             onOpenCursorAuthUrl={() => openAuthUrl('cursor', cursorLogin?.verificationUri)}
             onOpenGrokAuthUrl={openGrokAuthUrl}
@@ -1353,6 +1376,7 @@ export function App() {
           />
         )}
       </main>
+      {browserLinks.dialog}
     </UsageDisplayContext.Provider>
   );
 }
@@ -1898,12 +1922,12 @@ interface IntegrationsViewProps {
   grokBusy: boolean;
   openCodeGoBusy: boolean;
   copilotLogin: GitHubCopilotOAuthStartResponse | null;
-  codexLogin: CodexOAuthStartResponse | null;
+  codexLogin: Login<CodexOAuthStartResponse> | null;
   antigravityLogin: AntigravityOAuthStartResponse | null;
-  claudeLogin: ClaudeOAuthStartResponse | null;
+  claudeLogin: Login<ClaudeOAuthStartResponse> | null;
   kiroLogin: KiroOAuthStartResponse | null;
   cursorLogin: CursorOAuthStartResponse | null;
-  grokLogin: GrokOAuthStartResponse | null;
+  grokLogin: Login<GrokOAuthStartResponse> | null;
   claudeCallbackInput: string;
   claudeEmailHint: string;
   onStartCopilotAuth: () => void;
@@ -2044,7 +2068,7 @@ function IntegrationsView({
         <div className="auth-panel" data-auth="codex">
           <div>
             <span className="auth-panel__label">Codex browser login</span>
-            <strong>OpenAI</strong>
+            <strong>{codexLogin.reconnect?.email || 'OpenAI'}</strong>
           </div>
           <p>Open OpenAI, finish the Codex authorization, then return here once the browser says Codex connected.</p>
           <div className="button-row">
@@ -2088,7 +2112,7 @@ function IntegrationsView({
         <div className="auth-panel" data-auth="claude">
           <div>
             <span className="auth-panel__label">Claude Code OAuth</span>
-            <strong>Claude</strong>
+            <strong>{claudeLogin.reconnect?.email || 'Claude'}</strong>
           </div>
           <p>Open Claude, authorize Quota, then paste the redirected callback URL or the code value here.</p>
           <div className="auth-panel__fields">
@@ -2101,15 +2125,17 @@ function IntegrationsView({
                 rows={3}
               />
             </label>
-            <label>
-              <span>Email hint</span>
-              <input
-                type="email"
-                value={claudeEmailHint}
-                onChange={(event) => onClaudeEmailHintChange(event.currentTarget.value)}
-                placeholder="optional@example.com"
-              />
-            </label>
+            {!claudeLogin.reconnect && (
+              <label>
+                <span>Email hint</span>
+                <input
+                  type="email"
+                  value={claudeEmailHint}
+                  onChange={(event) => onClaudeEmailHintChange(event.currentTarget.value)}
+                  placeholder="optional@example.com"
+                />
+              </label>
+            )}
           </div>
           <div className="button-row">
             <button type="button" onClick={onOpenClaudeAuthUrl} disabled={claudeBusy}>
@@ -2178,7 +2204,7 @@ function IntegrationsView({
       {grokLogin ? (
         <div className="auth-panel" data-auth="grok">
           <div>
-            <span className="auth-panel__label">Grok device code</span>
+            <span className="auth-panel__label">Grok device code{grokLogin.reconnect && ` · ${grokLogin.reconnect.email}`}</span>
             <strong>{grokLogin.userCode}</strong>
           </div>
           <p>Open Grok, confirm the code above, then return here once the browser says you are connected.</p>

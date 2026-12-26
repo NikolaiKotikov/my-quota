@@ -50,7 +50,7 @@ test('legacy preferences reset once, all supported accounts start pinned, cached
   });
   assert.deepEqual(calls, ['a', 'b', 'c']);
   assert.equal(document.querySelectorAll('.usage-card').length, 4);
-  assert.equal(document.querySelectorAll(menu).length, 3);
+  assert.equal(document.querySelectorAll(menu).length, 4);
   assert.equal(document.querySelectorAll(refresh).length, 3);
   assert.ok(find(refresh).disabled);
   assert.ok(find(refresh + ' .account-spinner'));

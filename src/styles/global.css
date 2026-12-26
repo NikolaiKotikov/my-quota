@@ -389,9 +389,28 @@ code {
 
 .usage-card h2 {
   margin: 0;
+  min-width: 0;
   font-size: 1.05rem;
   font-weight: 600;
   line-height: 1.2;
+}
+
+.usage-card__link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.usage-card__link:hover,
+.usage-card__link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .usage-card p {
@@ -462,7 +481,7 @@ code {
   flex-wrap: nowrap;
 }
 
-.usage-card__actions button {
+.usage-card__actions > button {
   width: 34px;
   padding: 0;
 }
@@ -564,6 +583,122 @@ code {
   color: var(--warning);
   font-size: 0.76rem;
   font-weight: 500;
+}
+
+.browser-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 16px 64px rgb(0 0 0 / 28%);
+}
+
+.browser-dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+
+.browser-dialog form,
+.browser-dialog__profiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.browser-dialog__heading {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--accent);
+}
+
+.browser-dialog__heading h2 {
+  color: var(--text);
+  margin: 0;
+  flex: 1;
+  font-size: 1.1rem;
+}
+
+.browser-dialog__heading button {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.browser-dialog__label {
+  margin-top: -10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.browser-dialog label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.browser-dialog select,
+.browser-dialog input[type="url"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--button-bg);
+  color: var(--text);
+  font-size: 0.87rem;
+  font-weight: 400;
+}
+
+.browser-dialog :focus-visible,
+.usage-card__link:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+}
+
+.browser-dialog label.browser-dialog__remember {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.browser-dialog__remember input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.browser-dialog__profiles {
+  gap: 8px;
+}
+
+.browser-dialog__profiles button {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.browser-dialog .button-row {
+  margin-top: 6px;
+  justify-content: flex-end;
+}
+
+.browser-dialog__reset {
+  margin-right: auto;
+}
+
+.browser-dialog span[role="alert"] {
+  font-size: 0.8rem;
+  color: var(--danger);
 }
 
 

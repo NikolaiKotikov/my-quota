@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri::WindowEvent;
 
 pub mod antigravity;
+pub mod chrome;
 pub mod claude;
 pub mod codex;
 pub mod cursor;
@@ -74,7 +75,9 @@ pub fn run() {
             startup_window::get_startup_window_size,
             startup_window::set_startup_window_size,
             tray::update_tray_menu,
+            chrome::list_chrome_profiles,
             external_open::open_external_url,
+            external_open::open_account_url,
             github_copilot::github_copilot_oauth_login_start,
             github_copilot::github_copilot_oauth_login_complete,
             github_copilot::github_copilot_oauth_login_cancel,

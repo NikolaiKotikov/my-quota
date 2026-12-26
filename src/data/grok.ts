@@ -61,8 +61,8 @@ export function importGrokFromLocal() {
   return invoke<GrokAccountSummary[]>('import_grok_from_local');
 }
 
-export function startGrokOAuthLogin() {
-  return invoke<GrokOAuthStartResponse>('grok_oauth_login_start');
+export function startGrokOAuthLogin(expectedAccountId?: string) {
+  return invoke<GrokOAuthStartResponse>('grok_oauth_login_start', { expectedAccountId });
 }
 
 export function completeGrokOAuthLogin(loginId: string) {
