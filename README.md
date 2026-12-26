@@ -15,6 +15,12 @@ The release script runs the frontend and Rust tests, builds the app and checks t
 
 See [LOCAL_INSTALL.md](LOCAL_INSTALL.md) for installation and updates on Ubuntu.
 
+### Switch between local builds
+
+Install a release built with this feature once, then run `npm run build:release` in each worktree you want to test. In **Settings → Builds**, choose a branch and select **Install & restart**. Ubuntu asks for authorization through polkit. Only install builds you trust. **Restore & restart** reinstalls the exact previous package. Accounts and preferences are shared.
+
+Each build embeds an independent ID, Git branch, commit, local change status and build time. The Debian version stays the same across branches. The per-user catalog keeps the latest verified package per branch plus the installed and previous packages. Builds without a branch share one slot. When changing stored data in a way that prevents going back, increment `dataFormat` in [build-info.mjs](scripts/build-info.mjs). Switching between different data formats is blocked.
+
 ## Connect accounts
 
 Open **Add account** on the dashboard. Choose **Connect** for browser sign-in or **Import local** to use an existing session.

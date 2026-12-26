@@ -1,0 +1,26 @@
+#!/bin/sh
+# Invoked through the system's normal pkexec policy, with the selected deb on
+# stdin. Never let a user-controlled file name or apt option cross this boundary.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 077
+[ "$#" -eq 3 ] && [ "$(id -u)" = 0 ] || exit 1
+stage=$(mktemp -d /var/tmp/quota-install.XXXXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+cd "$stage"
+cat > quota.deb
+actual=$(sha256sum quota.deb)
+[ "${actual%% *}" = "$1" ] || { echo "Package checksum mismatch." >&2; exit 1; }
+[ "$(dpkg-deb -f quota.deb Package)" = quota-desktop ]
+[ "$(dpkg-deb -f quota.deb Architecture)" = "$(dpkg --print-architecture)" ]
+version=$(dpkg-deb -f quota.deb Version)
+[ "$version" = "$2" ]
+installed=$(dpkg-query -W -f='${Version}' quota-desktop)
+if dpkg --compare-versions "$version" lt "$installed"; then
+    [ "$3" = downgrade ] || { echo "Please confirm the downgrade." >&2; exit 1; }
+    set -- --allow-downgrades
+else
+    set --
+fi
+DEBIAN_FRONTEND=noninteractive apt-get install --reinstall --no-remove --yes "$@" "$stage/quota.deb" </dev/null

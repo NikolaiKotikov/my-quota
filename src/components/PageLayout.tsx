@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
-import { Grid2X2, Plus, RefreshCcw, Settings, type LucideIcon } from 'lucide-react';
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { GitBranch, Grid2X2, Plus, RefreshCcw, Settings, type LucideIcon } from 'lucide-react';
+import { useContext, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { branchName, BuildContext } from '../data/builds';
 import type { HeaderRefresh } from '../data/useHeaderRefresh';
 import { AccountLoadWarning, type ProviderLoadState } from './AccountLoading';
 
@@ -32,17 +33,29 @@ interface PageLayoutProps {
   onOpenIntegrations?: () => void;
   contentClassName?: string;
   contentRef?: Ref<HTMLDivElement>;
+  hideBuild?: boolean;
   children: ReactNode;
 }
 
 export function PageLayout({
   title, onDashboard, onSettings, refresh, onOpenIntegrations,
-  contentClassName, contentRef, children,
+  contentClassName, contentRef, hideBuild, children,
 }: PageLayoutProps) {
+  const current = useContext(BuildContext);
+  const build = current?.build;
   return (
     <>
       <header className="page-header">
         <h1>{title}</h1>
+        {!hideBuild && build && (build.branch !== 'main' || build.dirty) && (
+          <button type="button" className="build-badge" onClick={current.open}
+            aria-label={`Open builds, running ${branchName(build)}`}>
+            <GitBranch size={14} aria-hidden="true" />
+            <span>{branchName(build)}</span>
+            <code>{build.commit.slice(0, 7)}</code>
+            {build.dirty && <strong>Modified</strong>}
+          </button>
+        )}
         {refresh && <HeaderButton label="Refresh all accounts" icon={RefreshCcw} {...refresh} />}
         {onOpenIntegrations && (
           <HeaderButton label="Add account" icon={Plus} className="button-primary" onClick={onOpenIntegrations} />

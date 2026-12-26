@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ProviderKey } from './providers';
 
-type View = 'dashboard' | 'settings' | 'integrations' | ProviderKey;
+type View = 'dashboard' | 'settings' | 'builds' | 'integrations' | ProviderKey;
 
 interface ScrollTarget {
   kind: 'provider' | 'row' | 'auth' | 'error';
@@ -53,6 +53,7 @@ export function useNavigation() {
     view, shellRef, dashboardRef,
     openDashboard: () => navigate('dashboard'),
     openSettings: () => navigate('settings'),
+    openBuilds: () => navigate('builds'),
     openAccounts: (provider: ProviderKey) => navigate(provider),
     openIntegrations: () => navigate('integrations'),
     showIntegration: (provider: ProviderKey, kind: 'row' | 'auth') => navigate('integrations', { provider, kind }),

@@ -229,6 +229,12 @@ struct WindowInfo {
     reset_at: Option<i64>,
 }
 
+pub(crate) fn login_pending() -> bool {
+    PENDING_CODEX_OAUTH
+        .lock()
+        .map_or(true, |state| state.is_some())
+}
+
 #[tauri::command(async)]
 pub fn list_codex_accounts() -> Result<AccountList<CodexAccountSummary>, String> {
     list_accounts_in(&quota_storage_dir()?)
@@ -236,6 +242,7 @@ pub fn list_codex_accounts() -> Result<AccountList<CodexAccountSummary>, String>
 
 #[tauri::command]
 pub fn import_codex_from_local() -> Result<CodexAccountSummary, String> {
+    let _operation = crate::builds::account_operation()?;
     import_from_auth_dir(&codex_home(), &quota_storage_dir()?)
 }
 
@@ -243,6 +250,7 @@ pub fn import_codex_from_local() -> Result<CodexAccountSummary, String> {
 pub fn codex_oauth_login_start(
     expected_account_id: Option<String>,
 ) -> Result<CodexOAuthStartResponse, String> {
+    let _operation = crate::builds::account_operation()?;
     let login_id = generate_base64url_token();
     let state = generate_base64url_token();
     let code_verifier = generate_base64url_token();
@@ -262,6 +270,7 @@ pub fn codex_oauth_login_start(
 
 #[tauri::command]
 pub async fn codex_oauth_login_complete(login_id: String) -> Result<CodexAccountSummary, String> {
+    let _operation = crate::builds::account_operation()?;
     let pending = pending_oauth_for(&login_id)?;
     if pending.expires_at <= now_timestamp() {
         set_pending_oauth(None);
@@ -302,11 +311,13 @@ pub fn codex_oauth_login_cancel(login_id: Option<String>) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn refresh_codex_account(account_id: String) -> Result<CodexAccountSummary, String> {
+    let _operation = crate::builds::account_operation()?;
     refresh_account_in(&quota_storage_dir()?, &account_id).await
 }
 
 #[tauri::command]
 pub fn delete_codex_account(account_id: String) -> Result<(), String> {
+    let _operation = crate::builds::account_operation()?;
     let storage_dir = quota_storage_dir()?;
     let mut index = load_index_in(&storage_dir)?;
     index.account_ids.retain(|id| id != &account_id);

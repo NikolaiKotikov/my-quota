@@ -30,7 +30,10 @@
     "targets": ["deb"],
     "linux": {
       "deb": {
-        "desktopTemplate": "linux/Quota.desktop.hbs"
+        "desktopTemplate": "linux/Quota.desktop.hbs",
+        "files": {
+          "/usr/lib/quota-desktop/install-build": "linux/install-build"
+        }
       }
     },
     "category": "DeveloperTool",

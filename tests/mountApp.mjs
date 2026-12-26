@@ -30,6 +30,7 @@ export async function mount(t, responses, setup) {
   const windowOpacities = [];
   const listed = new Map();
   mockIPC(async (command, args) => {
+    if (command === 'running_build') return responses[command]?.() ?? null;
     if (command === 'set_window_opacity') {
       windowOpacities.push(args.percent);
       return responses[command]?.(args) ?? true;

@@ -3,6 +3,7 @@ use tauri::WindowEvent;
 
 mod accounts;
 mod autostart;
+mod builds;
 pub mod chrome;
 mod codex;
 mod cursor;
@@ -23,6 +24,9 @@ fn is_gnome() -> bool {
 }
 
 pub fn run() {
+    if builds::handle_cli() {
+        return;
+    }
     // GTK 3 ignores keep-above requests on native Wayland. Prefer XWayland
     // on GNOME, keeping GTK's fallback and any explicit GDK_BACKEND choice.
     // This only affects Quota, not browsers or other processes it starts.
@@ -52,6 +56,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            builds::running_build,
+            builds::build_catalog,
+            builds::delete_build,
+            builds::switch_build,
             refresh_alarm::set_refresh_alarm,
             window_opacity::set_window_opacity,
             autostart::get_autostart_mode,

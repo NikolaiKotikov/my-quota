@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useBrowserLinks } from './components/BrowserSettingsDialog';
+import { BuildContext, useRunningBuild } from './data/builds';
 import { UsageDisplayContext } from './components/UsageMetric';
 import { useAppearance } from './data/useAppearance';
 import { useDashboardPreferences } from './data/useDashboardPreferences';
@@ -9,12 +11,15 @@ import { DashboardView } from './views/DashboardView';
 import { IntegrationsView } from './views/IntegrationsView';
 import { ProviderAccountsView } from './views/ProviderAccountsView';
 import { SettingsView } from './views/SettingsView';
+import { BuildsView } from './views/BuildsView';
 
 export function App() {
   const navigation = useNavigation();
   const browserLinks = useBrowserLinks();
   const appearance = useAppearance();
-  const providerState = useProviders(navigation, browserLinks.openAuth);
+  const build = useRunningBuild();
+  const [switching, setSwitching] = useState(false);
+  const providerState = useProviders(navigation, browserLinks.openAuth, switching);
   const { providers, loading, failures, dashboardRefresh } = providerState;
   const dashboard = useDashboardPreferences(providers);
   useTray(providerState, dashboard.providerOrder, appearance.usageDisplayMode);
@@ -22,6 +27,11 @@ export function App() {
   function renderView() {
     const { view, openDashboard, openSettings } = navigation;
     switch (view) {
+      case 'builds':
+        return build && (
+          <BuildsView current={build} providers={providers} onSwitching={setSwitching}
+            onDashboard={openDashboard} onSettings={openSettings} showLogin={navigation.showIntegration} />
+        );
       case 'dashboard':
         return (
           <DashboardView
@@ -72,7 +82,9 @@ export function App() {
   return (
     <UsageDisplayContext.Provider value={appearance.usageDisplayMode}>
       <main ref={navigation.shellRef} className="app-shell">
-        {renderView()}
+        <BuildContext.Provider value={build && { build, open: navigation.openBuilds }}>
+          {renderView()}
+        </BuildContext.Provider>
       </main>
       {browserLinks.dialog}
     </UsageDisplayContext.Provider>

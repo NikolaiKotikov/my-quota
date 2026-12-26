@@ -755,6 +755,12 @@ async fn do_refresh_account(mut account: StoredCursorAccount) -> StoredCursorAcc
 // Tauri commands
 // ---------------------------------------------------------------------------
 
+pub(crate) fn login_pending() -> bool {
+    PENDING_CURSOR_OAUTH
+        .lock()
+        .map_or(true, |state| state.is_some())
+}
+
 #[tauri::command(async)]
 pub fn list_cursor_accounts() -> Result<AccountList<CursorAccountSummary>, String> {
     let dir = quota_storage_dir()?;
@@ -763,6 +769,7 @@ pub fn list_cursor_accounts() -> Result<AccountList<CursorAccountSummary>, Strin
 
 #[tauri::command]
 pub async fn import_cursor_from_local() -> Result<CursorAccountSummary, String> {
+    let _operation = crate::builds::account_operation()?;
     let home = dirs::home_dir().ok_or_else(|| "Could not locate home directory".to_string())?;
     let db_path = home.join(CURSOR_LOCAL_DB_PATH);
 
@@ -845,6 +852,7 @@ async fn connect_account(mut account: StoredCursorAccount) -> Result<CursorAccou
 
 #[tauri::command]
 pub fn cursor_oauth_login_start() -> Result<CursorOAuthStartResponse, String> {
+    let _operation = crate::builds::account_operation()?;
     let code_verifier = generate_base64url_token();
     let code_challenge = pkce_challenge(&code_verifier);
     let uuid = generate_uuid();
@@ -878,6 +886,7 @@ pub fn cursor_oauth_login_start() -> Result<CursorOAuthStartResponse, String> {
 
 #[tauri::command]
 pub async fn cursor_oauth_login_complete(login_id: String) -> Result<CursorAccountSummary, String> {
+    let _operation = crate::builds::account_operation()?;
     let (uuid, code_verifier) = {
         let guard = PENDING_CURSOR_OAUTH
             .lock()
@@ -1009,6 +1018,7 @@ pub fn cursor_oauth_login_cancel(login_id: Option<String>) -> Result<(), String>
 
 #[tauri::command]
 pub async fn refresh_cursor_account(account_id: String) -> Result<CursorAccountSummary, String> {
+    let _operation = crate::builds::account_operation()?;
     let dir = quota_storage_dir()?;
     let account = load_account_in(&dir, &account_id)?;
     let refreshed = do_refresh_account(account).await;
@@ -1019,6 +1029,7 @@ pub async fn refresh_cursor_account(account_id: String) -> Result<CursorAccountS
 
 #[tauri::command]
 pub fn delete_cursor_account(account_id: String) -> Result<(), String> {
+    let _operation = crate::builds::account_operation()?;
     let dir = quota_storage_dir()?;
     let mut index = load_index_in(&dir)?;
     index.account_ids.retain(|id| id != &account_id);

@@ -27,6 +27,7 @@ import { useRefreshSchedule } from './useRefreshSchedule';
 export function useProviders(
   navigation: ReturnType<typeof useNavigation>,
   openAuth: ReturnType<typeof useBrowserLinks>['openAuth'],
+  paused: boolean,
 ) {
   const codex = useProviderAccounts('codex', listCodexAccounts, refreshCodexAccount, deleteCodexAccount);
   const cursor = useProviderAccounts('cursor', listCursorAccounts, refreshCursorAccount, deleteCursorAccount);
@@ -49,9 +50,10 @@ export function useProviders(
   const failures = PROVIDER_KEYS.filter((key) => providers[key].loadError !== null)
     .map((key) => ({ name: PROVIDERS[key].name, provider: providers[key] }));
 
-  useRefreshSchedule(loading, providerList);
+  useRefreshSchedule(loading || paused, providerList);
 
   async function refreshAllAccounts() {
+    if (paused) return;
     await Promise.all(refreshable.map((provider) => provider.refreshAll()));
   }
 

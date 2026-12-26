@@ -1,5 +1,6 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, Palette, Power } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Boxes, ChevronRight, Eye, EyeOff, Palette, Power } from 'lucide-react';
+import { useContext, type ReactNode } from 'react';
+import { branchName, BuildContext } from '../data/builds';
 import { AutostartControl } from '../components/AutostartControl';
 import { BrandIcon } from '../components/BrandIcon';
 import { PageLayout } from '../components/PageLayout';
@@ -27,6 +28,7 @@ interface SettingsViewProps {
 
 export function SettingsView({ onDashboard, loading, appearance, dashboard }: SettingsViewProps) {
   const showDashboardOrder = !loading && dashboard.connectedProviderOrder.length > 1;
+  const current = useContext(BuildContext);
 
   return (
     <PageLayout title="Settings" onDashboard={onDashboard}>
@@ -129,6 +131,13 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
           </SettingsControlRow>
         </div>
       </section>
+      {current && (
+        <button type="button" className="builds-link" onClick={current.open} aria-label="Builds">
+          <span className="settings-section__icon"><Boxes size={18} /></span>
+          <span>Builds<small>{current.build.version} · {current.build.id.slice(0, 8)} · {branchName(current.build)}</small></span>
+          <ChevronRight size={18} />
+        </button>
+      )}
     </PageLayout>
   );
 }

@@ -147,7 +147,7 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
                 }
             }
             SHOW_MENU_ID => show_main_window(app),
-            QUIT_MENU_ID => app.exit(0),
+            QUIT_MENU_ID if !crate::builds::switching() => app.exit(0),
             id if id.starts_with(USAGE_MENU_ID_PREFIX) => show_main_window(app),
             _ => {}
         })

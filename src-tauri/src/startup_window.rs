@@ -238,6 +238,12 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
     }
     let _ = window.set_size(initial);
     // Keep the window hidden until the theme and native opacity are ready.
+    let ready_window = window.clone();
+    app.once("first-frame", move |_| {
+        if ready_window.is_visible().unwrap_or(false) {
+            crate::builds::report_ready();
+        }
+    });
     app.once("appearance-ready", move |event| {
         if let Ok(color) = serde_json::from_str::<String>(event.payload()) {
             paint_startup_background(main, color);
