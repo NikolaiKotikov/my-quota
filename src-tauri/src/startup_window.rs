@@ -1,3 +1,4 @@
+use crate::autostart::AutostartMode;
 use gtk::prelude::{DisplayExtManual, GtkWindowExt, ObjectExt, WidgetExt};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path, sync::Mutex};
@@ -8,7 +9,31 @@ use tauri::{
 type Size = LogicalSize<u32>;
 const FILE_NAME: &str = "startup-window-size.json";
 
-pub(crate) struct AppearanceReady;
+// Registered before the single-instance plugin starts accepting launches.
+// A manual launch or Show Quota can arrive before the first frame is ready.
+pub(crate) struct StartupVisibility {
+    ready: bool,
+    show_requested: bool,
+}
+
+impl StartupVisibility {
+    pub(crate) fn new(launch: Option<AutostartMode>) -> Self {
+        Self {
+            ready: false,
+            show_requested: launch != Some(AutostartMode::TrayOnly),
+        }
+    }
+
+    pub(crate) fn request_show(&mut self) -> bool {
+        self.show_requested = true;
+        self.ready
+    }
+
+    fn appearance_ready(&mut self) -> bool {
+        self.ready = true;
+        self.show_requested
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -220,8 +245,11 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         if let Ok(color) = serde_json::from_str::<String>(event.payload()) {
             paint_startup_background(main, color);
         }
-        window.manage(AppearanceReady);
-        let _ = window.show();
+        let visibility = window.state::<Mutex<StartupVisibility>>();
+        let show = visibility.lock().unwrap().appearance_ready();
+        if show {
+            let _ = window.show();
+        }
     });
     Ok(())
 }
@@ -330,6 +358,26 @@ pub fn set_startup_window_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_tray_login_waits_for_an_explicit_show_request() {
+        for launch in [None, Some(AutostartMode::TrayAndWindow)] {
+            let mut visibility = StartupVisibility::new(launch);
+            assert!(visibility.appearance_ready());
+            assert!(visibility.request_show());
+        }
+        let mut hidden = StartupVisibility::new(Some(AutostartMode::TrayOnly));
+        assert!(!hidden.appearance_ready());
+        assert!(hidden.request_show());
+    }
+
+    #[test]
+    fn an_early_show_request_waits_for_appearance_and_overrides_tray_only() {
+        let mut hidden = StartupVisibility::new(Some(AutostartMode::TrayOnly));
+        assert!(!hidden.request_show());
+        assert!(hidden.appearance_ready());
+        assert!(hidden.request_show());
+    }
 
     fn normal_limits() -> Limits {
         Limits {

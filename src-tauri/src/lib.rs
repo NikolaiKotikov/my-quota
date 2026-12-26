@@ -1,6 +1,8 @@
+use std::sync::Mutex;
 use tauri::WindowEvent;
 
 mod accounts;
+mod autostart;
 pub mod chrome;
 mod codex;
 mod cursor;
@@ -13,10 +15,14 @@ mod tray;
 mod window_opacity;
 
 pub fn run() {
+    let launch = autostart::launch_mode(std::env::args_os());
     tauri::Builder::default()
         .manage(refresh_alarm::RefreshAlarm::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main_window(app);
+        .manage(Mutex::new(startup_window::StartupVisibility::new(launch)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if autostart::launch_mode(args).is_none() {
+                tray::show_main_window(app);
+            }
         }))
         .setup(|app| {
             tray::setup(app)?;
@@ -33,6 +39,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             refresh_alarm::set_refresh_alarm,
             window_opacity::set_window_opacity,
+            autostart::get_autostart_mode,
+            autostart::set_autostart_mode,
             startup_window::get_startup_window_size,
             startup_window::set_startup_window_size,
             tray::update_tray_menu,

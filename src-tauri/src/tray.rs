@@ -1,4 +1,4 @@
-use crate::startup_window::AppearanceReady;
+use crate::startup_window::StartupVisibility;
 use gtk::{
     cairo,
     prelude::{GtkWindowExt, WidgetExt},
@@ -172,9 +172,8 @@ fn apply_click_through(window: &gtk::ApplicationWindow, toggle: &CheckMenuItem<W
 }
 
 pub(crate) fn show_main_window(app: &AppHandle) {
-    // A second launch or tray click can arrive before the initial show.
-    // Startup will already open the window once its background is ready.
-    if app.try_state::<AppearanceReady>().is_none() {
+    let visibility = app.state::<Mutex<StartupVisibility>>();
+    if !visibility.lock().unwrap().request_show() {
         return;
     }
     if let Some(window) = app.get_webview_window("main") {

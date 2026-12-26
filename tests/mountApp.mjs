@@ -39,6 +39,7 @@ export async function mount(t, responses, setup) {
       return;
     }
     commands.push(command);
+    if (command === 'get_autostart_mode' && !responses[command]) return 'off';
     if (command === 'get_startup_window_size' && !responses[command]) return startupWindow;
     if (command === 'list_chrome_profiles') return responses[command]?.(args) ?? [];
     if (command.startsWith('list_')) {

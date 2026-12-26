@@ -24,7 +24,7 @@ function key(input, key) {
   return act(() => input.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true })));
 }
 
-test('Appearance saves only the edited dimension on Enter or blur, and accepts the clamped result', async (t) => {
+test('Startup saves only the edited dimension on Enter or blur, and accepts the clamped result', async (t) => {
   const changes = [];
   const { click, find } = await mount(t, {
     set_startup_window_size: ({ change }) => {

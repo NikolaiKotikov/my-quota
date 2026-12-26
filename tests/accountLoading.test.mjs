@@ -174,7 +174,7 @@ test('an import that repairs a broken account clears the warning after a local c
   assert.equal(tray.at(-1).accountStatus, 'ready');
 });
 
-test('startup clears retired alert preferences and Settings keeps only Appearance', async (t) => {
+test('startup clears retired alert preferences and Settings groups launch options under Startup', async (t) => {
   const { click, find } = await mount(t, {
     list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }),
     list_cursor_accounts: () => ({ accounts: [cursor], unreadableCount: 0 }),
@@ -186,10 +186,12 @@ test('startup clears retired alert preferences and Settings keeps only Appearanc
   assert.equal(window.localStorage.getItem('quota.notificationsEnabled'), null);
   assert.equal(window.localStorage.getItem('quota.notificationThreshold'), null);
   await click('.page-header [aria-label="Settings"]');
-  assert.deepEqual([...document.querySelectorAll('.page-stack h2')].map(h => h.textContent), ['Appearance']);
+  assert.deepEqual([...document.querySelectorAll('.page-stack h2')].map(h => h.textContent), ['Appearance', 'Startup']);
   assert.equal(find('[aria-label="Theme"] [aria-pressed="true"]').textContent, 'Light');
   assert.ok(find('[aria-label="Show usage as"]'));
-  assert.ok(find('[aria-label="Startup window size"]'));
+  const startup = find('section[aria-labelledby="startup-title"]');
+  assert.ok(startup.querySelector('[aria-label="Start at login"]'));
+  assert.ok(startup.querySelector('[aria-label="Startup window size"]'));
   assert.ok(find('.provider-order-list'));
   assert.doesNotMatch(find('.page-stack').textContent, /Export JSON|Alert at/);
 });

@@ -955,8 +955,8 @@ button:disabled {
   padding: 0 10px;
 }
 
-.segmented-control__item:hover,
-.segmented-control__item--active {
+.segmented-control__item:enabled:hover,
+.segmented-control__item[aria-pressed="true"] {
   border-color: var(--line);
   background: var(--panel-strong);
   color: var(--text);
@@ -1016,6 +1016,7 @@ button:disabled {
   text-align: right;
 }
 
+.autostart,
 .startup-window {
   display: grid;
   gap: 7px;
@@ -1038,6 +1039,7 @@ button:disabled {
   padding: 0;
 }
 
+.autostart [role="alert"],
 .startup-window [role="alert"] {
   color: var(--danger);
 }

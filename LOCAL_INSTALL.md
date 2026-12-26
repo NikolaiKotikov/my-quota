@@ -57,6 +57,12 @@ dpkg-query -W quota-desktop
 gtk-launch quota-desktop
 ```
 
+## Автозапуск
+
+В **Settings → Startup → Start at login** выберите **Tray only** для работы в фоне или **Tray and window**, чтобы при входе в систему открывалось и окно. По умолчанию выбран **Off**. Изменения действуют со следующего входа в графический сеанс. Ярлык и **Show Quota** открывают окно вручную. **Quit Quota** завершает приложение и сохраняет выбранный режим.
+
+Quota управляет записью текущего пользователя в `$XDG_CONFIG_HOME/autostart/quota-desktop.desktop` (обычно `~/.config/autostart/quota-desktop.desktop`). При выборе **Off** Quota удаляет эту запись. При открытии настроек приложение заново проверяет её состояние.
+
 ## Сохранённые данные
 
 При обновлении сохраняется идентификатор `dev.pinkpixel.quota`. Аккаунты Codex и Cursor читаются из `~/.quota`, настройки интерфейса — из `~/.local/share/dev.pinkpixel.quota`, размер окна — из `~/.config/dev.pinkpixel.quota/startup-window-size.json`. Файлы аккаунтов других провайдеров остаются на диске и игнорируются.

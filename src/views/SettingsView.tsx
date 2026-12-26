@@ -1,10 +1,12 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, Palette } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Palette, Power } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { AutostartControl } from '../components/AutostartControl';
 import { BrandIcon } from '../components/BrandIcon';
 import { PageLayout } from '../components/PageLayout';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { StartupWindowSizeControl } from '../components/StartupWindowSizeControl';
-import { UsageDisplayControl } from '../components/UsageDisplayControl';
 import { PROVIDERS } from '../data/providers';
+import { formatUsageDisplayMode, USAGE_DISPLAY_MODES } from '../data/usageDisplay';
 import {
   DEFAULT_WINDOW_OPACITY,
   MAX_WINDOW_OPACITY,
@@ -37,15 +39,21 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
             <h2 id="appearance-title">Appearance</h2>
             <p>
               {showDashboardOrder
-                ? 'Customize the theme, window opacity, usage display, startup window size, and dashboard order.'
-                : 'Customize the theme, window opacity, usage display, and startup window size.'}
+                ? 'Customize the theme, window opacity, usage display, and dashboard order.'
+                : 'Customize the theme, window opacity, and usage display.'}
             </p>
           </div>
         </div>
 
         <div className="settings-list">
           <SettingsControlRow label="Theme">
-            <ThemeModeControl value={appearance.themeMode} onChange={appearance.setThemeMode} />
+            <SegmentedControl
+              label="Theme"
+              options={THEME_MODES}
+              format={formatThemeMode}
+              value={appearance.themeMode}
+              onChange={appearance.setThemeMode}
+            />
           </SettingsControlRow>
           <SettingsControlRow label="Window opacity" htmlFor="window-opacity">
             <div className="window-opacity">
@@ -82,10 +90,13 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
             </div>
           </SettingsControlRow>
           <SettingsControlRow label="Show usage as">
-            <UsageDisplayControl value={appearance.usageDisplayMode} onChange={appearance.setUsageDisplayMode} />
-          </SettingsControlRow>
-          <SettingsControlRow label="Startup window size">
-            <StartupWindowSizeControl />
+            <SegmentedControl
+              label="Show usage as"
+              options={USAGE_DISPLAY_MODES}
+              format={formatUsageDisplayMode}
+              value={appearance.usageDisplayMode}
+              onChange={appearance.setUsageDisplayMode}
+            />
           </SettingsControlRow>
           {showDashboardOrder && (
             <>
@@ -97,6 +108,25 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
               </div>
             </>
           )}
+        </div>
+      </section>
+      <section className="settings-section" aria-labelledby="startup-title">
+        <div className="settings-section__header">
+          <div className="settings-section__icon">
+            <Power size={18} />
+          </div>
+          <div>
+            <h2 id="startup-title">Startup</h2>
+            <p>Choose how Quota starts when you log in. Opening Quota manually always shows the window.</p>
+          </div>
+        </div>
+        <div className="settings-list">
+          <SettingsControlRow label="Start at login">
+            <AutostartControl />
+          </SettingsControlRow>
+          <SettingsControlRow label="Startup window size">
+            <StartupWindowSizeControl />
+          </SettingsControlRow>
         </div>
       </section>
     </PageLayout>
@@ -122,29 +152,6 @@ function SettingsControlRow({ label, htmlFor, children }: SettingsControlRowProp
     <div className="settings-row">
       {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
       {children}
-    </div>
-  );
-}
-
-interface ThemeModeControlProps {
-  value: ThemeMode;
-  onChange: (mode: ThemeMode) => void;
-}
-
-function ThemeModeControl({ value, onChange }: ThemeModeControlProps) {
-  return (
-    <div className="segmented-control" role="group" aria-label="Theme">
-      {THEME_MODES.map((mode) => (
-        <button
-          key={mode}
-          type="button"
-          className={mode === value ? 'segmented-control__item segmented-control__item--active' : 'segmented-control__item'}
-          onClick={() => onChange(mode)}
-          aria-pressed={mode === value}
-        >
-          {formatThemeMode(mode)}
-        </button>
-      ))}
     </div>
   );
 }
