@@ -29,7 +29,7 @@ Quota stores account files, including credentials, in `~/.quota`. The Rust backe
 - **View all accounts** lets you pin, unpin or remove accounts. Pinned accounts refresh at startup when eligible. Auto refresh is off by default. Choose an interval from 30 seconds to 1 hour in the card menu. Unpinning pauses auto refresh.
 - Click an account name to choose its HTTPS page, default browser or Chrome profile. Use **Browser settings** in the card menu to change the selection. **Reauthenticate** for Codex checks that the new sign-in matches the account.
 - **Settings** controls the theme, used or remaining percentages and startup window size. When both providers have accounts, you can reorder or hide their dashboard sections.
-- **Settings → Appearance → Background opacity** adjusts the window background from 70% to 100% in one-point steps. Text and controls stay at full opacity. **Reset** restores 100%. On X11, the slider requires a compositor and an RGBA visual. Quota keeps your preference when transparency is unavailable.
+- **Settings → Appearance → Window opacity** adjusts the entire window, including the title bar, text, controls and dialogs, from 30% to 100% in one-point steps. The first launch after switching from background opacity starts at 100%. Quota remembers your new setting. **Reset** restores 100%. On X11, the slider requires a compositor and an RGBA visual. Quota keeps your preference when transparency is unavailable.
 - Closing the window keeps Quota running in the system tray. Select **Quit Quota** to exit.
 
 ## Development

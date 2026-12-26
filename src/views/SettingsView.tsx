@@ -6,10 +6,10 @@ import { StartupWindowSizeControl } from '../components/StartupWindowSizeControl
 import { UsageDisplayControl } from '../components/UsageDisplayControl';
 import { PROVIDERS } from '../data/providers';
 import {
-  DEFAULT_BACKGROUND_OPACITY,
-  MAX_BACKGROUND_OPACITY,
-  MIN_BACKGROUND_OPACITY,
-  storeBackgroundOpacity,
+  DEFAULT_WINDOW_OPACITY,
+  MAX_WINDOW_OPACITY,
+  MIN_WINDOW_OPACITY,
+  storeWindowOpacity,
   THEME_MODES,
   type Appearance,
   type ThemeMode,
@@ -37,8 +37,8 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
             <h2 id="appearance-title">Appearance</h2>
             <p>
               {showDashboardOrder
-                ? 'Customize the theme, background opacity, usage display, startup window size, and dashboard order.'
-                : 'Customize the theme, background opacity, usage display, and startup window size.'}
+                ? 'Customize the theme, window opacity, usage display, startup window size, and dashboard order.'
+                : 'Customize the theme, window opacity, usage display, and startup window size.'}
             </p>
           </div>
         </div>
@@ -47,36 +47,36 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
           <SettingsControlRow label="Theme">
             <ThemeModeControl value={appearance.themeMode} onChange={appearance.setThemeMode} />
           </SettingsControlRow>
-          <SettingsControlRow label="Background opacity" htmlFor="background-opacity">
-            <div className="background-opacity">
+          <SettingsControlRow label="Window opacity" htmlFor="window-opacity">
+            <div className="window-opacity">
               <input
                 ref={saveOpacityOnChange}
-                id="background-opacity"
+                id="window-opacity"
                 type="range"
-                min={MIN_BACKGROUND_OPACITY}
-                max={MAX_BACKGROUND_OPACITY}
+                min={MIN_WINDOW_OPACITY}
+                max={MAX_WINDOW_OPACITY}
                 step={1}
-                value={appearance.backgroundOpacity}
+                value={appearance.windowOpacity}
                 disabled={!appearance.opacitySupported}
-                aria-describedby={appearance.opacitySupported ? undefined : 'background-opacity-hint'}
-                aria-valuetext={`${appearance.backgroundOpacity}%`}
-                onChange={(event) => appearance.setBackgroundOpacity(event.currentTarget.valueAsNumber)}
+                aria-describedby={appearance.opacitySupported ? undefined : 'window-opacity-hint'}
+                aria-valuetext={`${appearance.windowOpacity}%`}
+                onChange={(event) => appearance.setWindowOpacity(event.currentTarget.valueAsNumber)}
               />
-              <output htmlFor="background-opacity">{appearance.backgroundOpacity}%</output>
+              <output htmlFor="window-opacity">{appearance.windowOpacity}%</output>
               <button
                 type="button"
-                aria-label={`Reset background opacity to ${DEFAULT_BACKGROUND_OPACITY}%`}
+                aria-label={`Reset window opacity to ${DEFAULT_WINDOW_OPACITY}%`}
                 disabled={!appearance.opacitySupported}
                 onClick={() => {
-                  appearance.setBackgroundOpacity(DEFAULT_BACKGROUND_OPACITY);
-                  storeBackgroundOpacity(DEFAULT_BACKGROUND_OPACITY);
+                  appearance.setWindowOpacity(DEFAULT_WINDOW_OPACITY);
+                  storeWindowOpacity(DEFAULT_WINDOW_OPACITY);
                 }}
               >
                 Reset
               </button>
               {appearance.opacitySupported === false && (
-                <div id="background-opacity-hint">
-                  On X11, background transparency requires a compositor and an RGBA visual.
+                <div id="window-opacity-hint">
+                  On X11, window transparency requires a compositor and an RGBA visual.
                 </div>
               )}
             </div>
@@ -106,7 +106,7 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
 // React's onChange previews each input. Only native change commits the edit.
 function saveOpacityOnChange(input: HTMLInputElement | null) {
   if (!input) return;
-  const commit = () => storeBackgroundOpacity(input.valueAsNumber);
+  const commit = () => storeWindowOpacity(input.valueAsNumber);
   input.addEventListener('change', commit);
   return () => input.removeEventListener('change', commit);
 }

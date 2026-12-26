@@ -27,9 +27,13 @@ export async function mount(t, responses, setup) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const commands = [];
   const tray = [];
+  const windowOpacities = [];
   const listed = new Map();
   mockIPC(async (command, args) => {
-    if (command === 'supports_background_opacity') return responses[command]?.() ?? true;
+    if (command === 'set_window_opacity') {
+      windowOpacities.push(args.percent);
+      return responses[command]?.(args) ?? true;
+    }
     if (command === 'update_tray_menu') {
       tray.push(args.snapshot);
       return;
@@ -72,7 +76,7 @@ export async function mount(t, responses, setup) {
   assert.deepEqual(commands.slice(0, 2).sort(), ['list_codex_accounts', 'list_cursor_accounts']);
   assert.ok(commands.slice(2).every((command) => /^refresh_(codex|cursor)_account$/.test(command)));
   return {
-    commands, tray,
+    commands, tray, windowOpacities,
     remount: async () => {
       await act(() => root.render(null));
       await render();

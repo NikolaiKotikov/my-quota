@@ -192,8 +192,10 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         .ok()
         .and_then(|dir| read_size(&dir.join(FILE_NAME)))
         .unwrap_or(default_size);
+    let gtk = window.gtk_window()?;
+    crate::window_opacity::setup(&window, &gtk);
     // Realize the native surface to measure GTK decorations while still hidden.
-    window.gtk_window()?.realize();
+    gtk.realize();
     let limits = limits(&window, PhysicalSize::default());
     app.manage(Mutex::new(StartupWindowSize {
         size,
@@ -206,22 +208,14 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
     // simply shows the existing window with its current size.
     let _ = window.set_min_size(Some(limits.minimum));
     let initial = limits.clamp(size);
-    {
-        let gtk = window.gtk_window()?;
-        if gtk.display().backend().is_wayland() {
-            // GNOME can auto-maximize a large resizable window on first map.
-            // Keep the requested size until the first native configure event.
-            gtk.set_default_size(initial.width as i32, initial.height as i32);
-            gtk.set_resizable(false);
-        } else if let Some(screen) = WidgetExt::screen(&gtk) {
-            let target = window.clone();
-            screen.connect_composited_changed(move |screen| {
-                let _ = target.emit("background-opacity-support-changed", can_composite(screen));
-            });
-        }
+    if gtk.display().backend().is_wayland() {
+        // GNOME can auto-maximize a large resizable window on first map.
+        // Keep the requested size until the first native configure event.
+        gtk.set_default_size(initial.width as i32, initial.height as i32);
+        gtk.set_resizable(false);
     }
     let _ = window.set_size(initial);
-    // Keep the sized window hidden until the WebView has applied its theme and alpha.
+    // Keep the window hidden until the theme and native opacity are ready.
     app.once("appearance-ready", move |event| {
         if let Ok(color) = serde_json::from_str::<String>(event.payload()) {
             paint_startup_background(main, color);
@@ -234,7 +228,7 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
 
 // GTK can draw the empty WebView several times before WebKit produces its
 // first frame. Fill just those draws with the resolved CSS background, then
-// disconnect so the page's translucent background is never blended twice.
+// disconnect as soon as the page can paint its own background.
 fn paint_startup_background(main: tauri::WebviewWindow, color: String) {
     let app = main.app_handle().clone();
     let target = main.clone();
@@ -252,18 +246,6 @@ fn paint_startup_background(main: tauri::WebviewWindow, color: String) {
             let _ = target.with_webview(move |webview| webview.inner().disconnect(handler));
         });
     });
-}
-
-fn can_composite(screen: &gtk::gdk::Screen) -> bool {
-    // GTK may be using XWayland even in a Wayland session.
-    !screen.display().backend().is_x11()
-        || (screen.is_composited() && screen.rgba_visual().is_some())
-}
-
-#[tauri::command]
-pub fn supports_background_opacity(window: Window) -> tauri::Result<bool> {
-    let screen = WidgetExt::screen(&window.gtk_window()?);
-    Ok(screen.as_ref().is_none_or(can_composite))
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {

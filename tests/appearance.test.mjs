@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { emit } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
 import { act } from 'react';
 import { mount } from './mountApp.mjs';
 
@@ -9,7 +9,7 @@ const settings = '.page-header [aria-label="Settings"]';
 const dashboard = '.page-header [aria-label="Dashboard"]';
 const theme = '[aria-label="Theme"]';
 const opacity = 'input[type="range"]';
-const resetOpacity = 'button[aria-label="Reset background opacity to 100%"]';
+const resetOpacity = 'button[aria-label="Reset window opacity to 100%"]';
 const usage = '[aria-label="Show usage as"]';
 
 function loadStyles(win) {
@@ -39,20 +39,24 @@ async function setSystemTheme(mode) {
   await act(() => window.dispatchEvent(new window.Event('resize')));
 }
 
-test('Appearance offers a labeled background opacity slider from 70% to 100%, initially opaque', async (t) => {
-  const { click, find } = await mount(t, {});
+test('one window opacity slider starts at 100% even with an old background preference', async (t) => {
+  const { click, find, windowOpacities } = await mount(t, {}, (win) => {
+    win.localStorage.setItem('quota.backgroundOpacity', '80');
+  });
+  assert.equal(windowOpacities.at(-1), 100);
+  assert.equal(window.localStorage.getItem('quota.backgroundOpacity'), null);
   await click(settings);
   const slider = find(opacity);
-  assert.ok(slider);
-  assert.equal(slider.labels[0].textContent, 'Background opacity');
-  assert.deepEqual([slider.min, slider.max, slider.step], ['70', '100', '1']);
+  assert.equal(document.querySelectorAll(opacity).length, 1);
+  assert.equal(slider.labels[0].textContent, 'Window opacity');
+  assert.deepEqual([slider.min, slider.max, slider.step], ['30', '100', '1']);
   assert.equal(slider.value, '100');
   assert.equal(slider.getAttribute('aria-valuetext'), '100%');
   assert.equal(find('output').textContent, '100%');
 });
 
-test('moving the slider previews the same background opacity across themes and pages', async (t) => {
-  const { click, find } = await mount(t, {}, loadStyles);
+test('the slider previews native opacity across pages without fading either theme twice', async (t) => {
+  const { click, find, windowOpacities } = await mount(t, {}, loadStyles);
   const background = () => window.getComputedStyle(document.documentElement).backgroundColor;
   await click(settings);
   await click(`${theme} button:last-child`);
@@ -60,31 +64,46 @@ test('moving the slider previews the same background opacity across themes and p
   assert.equal(document.activeElement, find(opacity));
   assert.equal(find(opacity).getAttribute('aria-valuetext'), '85%');
   assert.equal(find('output').textContent, '85%');
-  assert.equal(background(), 'rgba(244, 247, 247, 0.85)');
+  assert.equal(windowOpacities.at(-1), 85);
+  assert.equal(window.localStorage.getItem('quota.windowOpacity'), null);
+  assert.equal(background(), '#f4f7f7');
   await click(`${theme} button:nth-child(2)`);
-  assert.equal(background(), 'rgba(17, 19, 21, 0.85)');
+  assert.equal(background(), '#111315');
   await click(`${theme} button:first-child`);
   await click(dashboard);
   await setSystemTheme('light');
-  assert.equal(background(), 'rgba(244, 247, 247, 0.85)');
+  assert.equal(background(), '#f4f7f7');
+  assert.equal(windowOpacities.at(-1), 85);
   await click(settings);
   assert.equal(find(opacity).value, '85');
 });
 
-test('a new launch restores the last committed opacity and theme on the Dashboard', async (t) => {
-  const { click, find, remount } = await mount(t, {}, loadStyles);
+test('the Dashboard waits for the last committed window opacity before the first show', async (t) => {
+  const pending = Promise.withResolvers();
+  let relaunch = false;
+  const { click, find, remount, windowOpacities } = await mount(t, {
+    set_window_opacity: () => relaunch ? pending.promise : true,
+  }, loadStyles);
   await click(settings);
   await click(`${theme} button:nth-child(2)`);
-  await commitOpacity(70);
+  await commitOpacity(30);
   await previewOpacity(91);
+  assert.equal(windowOpacities.at(-1), 91);
+  assert.equal(window.localStorage.getItem('quota.windowOpacity'), '30');
+  const shown = [];
+  await listen('appearance-ready', ({ payload }) => shown.push(payload));
+  relaunch = true;
   await remount();
-  assert.equal(window.getComputedStyle(document.documentElement).backgroundColor, 'rgba(17, 19, 21, 0.7)');
+  assert.equal(windowOpacities.at(-1), 30);
+  assert.deepEqual(shown, []);
+  await act(() => pending.resolve(true));
+  assert.deepEqual(shown, ['#111315']);
   await click(settings);
-  assert.equal(find(opacity).value, '70');
+  assert.equal(find(opacity).value, '30');
 });
 
 test('Reset restores full opacity immediately and on the next launch', async (t) => {
-  const { click, find, remount } = await mount(t, {});
+  const { click, find, remount, windowOpacities } = await mount(t, {});
   await click(settings);
   await commitOpacity(84);
   const reset = find(resetOpacity);
@@ -92,18 +111,20 @@ test('Reset restores full opacity immediately and on the next launch', async (t)
   reset.focus();
   assert.equal(document.activeElement, reset);
   await click(resetOpacity);
+  assert.equal(windowOpacities.at(-1), 100);
   assert.equal(find('output').textContent, '100%');
   await remount();
+  assert.equal(windowOpacities.at(-1), 100);
   await click(settings);
   assert.equal(find(opacity).value, '100');
 });
 
-test('invalid saved percentages fall back to an opaque background', async (t) => {
+test('invalid saved percentages fall back to an opaque window', async (t) => {
   let stored;
   const { click, find, remount } = await mount(t, {}, (win) => {
     t.mock.method(win.Storage.prototype, 'getItem', () => stored ?? null);
   });
-  for (stored of ['69', '101', '87.5', '85%', '9e1', 'broken']) {
+  for (stored of ['29', '101', '87.5', '85%', '9e1', 'broken']) {
     await remount();
     await click(settings);
     assert.equal(find('output').textContent, '100%', stored);
@@ -145,14 +166,14 @@ test('a failed write keeps edits and Reset usable for this session', async (t) =
 test('unsupported X11 disables opacity without losing the saved preference', async (t) => {
   let supported = true;
   const { click, find, remount } = await mount(t, {
-    supports_background_opacity: () => supported,
+    set_window_opacity: () => supported,
   }, loadStyles);
   await click(settings);
   await click(`${theme} button:last-child`);
   await commitOpacity(81);
   supported = false;
   await remount();
-  assert.equal(window.getComputedStyle(document.documentElement).backgroundColor, 'rgba(244, 247, 247, 1)');
+  assert.equal(window.getComputedStyle(document.documentElement).backgroundColor, '#f4f7f7');
   await click(settings);
   const slider = find(opacity);
   assert.equal(slider.disabled, true);
@@ -168,13 +189,20 @@ test('unsupported X11 disables opacity without losing the saved preference', asy
 });
 
 test('losing and regaining the X11 compositor suspends and restores opacity in the open window', async (t) => {
-  const { click, find } = await mount(t, {});
+  let supported = true;
+  const { click, find, windowOpacities } = await mount(t, {
+    set_window_opacity: () => supported,
+  });
   await click(settings);
   await commitOpacity(85);
-  await act(() => emit('background-opacity-support-changed', false));
+  supported = false;
+  await act(() => emit('window-compositing-changed'));
   assert.equal(find(opacity).disabled, true);
   assert.equal(find('output').textContent, '100%');
-  await act(() => emit('background-opacity-support-changed', true));
+  assert.equal(window.localStorage.getItem('quota.windowOpacity'), '85');
+  supported = true;
+  await act(() => emit('window-compositing-changed'));
+  assert.deepEqual(windowOpacities.slice(-3), [85, 85, 85]);
   assert.equal(find(opacity).disabled, false);
   assert.equal(find('output').textContent, '85%');
 });

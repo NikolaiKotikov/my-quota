@@ -1,33 +1,33 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import { readStoredUsageDisplayMode, storeUsageDisplayMode } from './usageDisplay';
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 export const THEME_MODES: ThemeMode[] = ['system', 'dark', 'light'];
-export const MIN_BACKGROUND_OPACITY = 70;
-export const MAX_BACKGROUND_OPACITY = 100;
-export const DEFAULT_BACKGROUND_OPACITY = MAX_BACKGROUND_OPACITY;
+export const MIN_WINDOW_OPACITY = 30;
+export const MAX_WINDOW_OPACITY = 100;
+export const DEFAULT_WINDOW_OPACITY = MAX_WINDOW_OPACITY;
 const THEME_MODE_KEY = 'quota.themeMode';
-const BACKGROUND_OPACITY_KEY = 'quota.backgroundOpacity';
+const WINDOW_OPACITY_KEY = 'quota.windowOpacity';
 
-function readStoredBackgroundOpacity() {
+function readStoredWindowOpacity() {
   try {
-    const stored = window.localStorage.getItem(BACKGROUND_OPACITY_KEY);
+    const stored = window.localStorage.getItem(WINDOW_OPACITY_KEY);
     const value = Number(stored);
     if (String(value) === stored && Number.isInteger(value) &&
-        value >= MIN_BACKGROUND_OPACITY && value <= MAX_BACKGROUND_OPACITY) {
+        value >= MIN_WINDOW_OPACITY && value <= MAX_WINDOW_OPACITY) {
       return value;
     }
   } catch {
     // Storage may be unavailable during startup.
   }
-  return DEFAULT_BACKGROUND_OPACITY;
+  return DEFAULT_WINDOW_OPACITY;
 }
 
-export function storeBackgroundOpacity(value: number) {
+export function storeWindowOpacity(value: number) {
   try {
-    window.localStorage.setItem(BACKGROUND_OPACITY_KEY, String(value));
+    window.localStorage.setItem(WINDOW_OPACITY_KEY, String(value));
   } catch {
     // Keep the preview for this session even if saving fails.
   }
@@ -57,6 +57,7 @@ function resolveThemeMode(mode: ThemeMode, prefersDark: boolean) {
 function clearRetiredPreferences() {
   try {
     // Retire preferences for removed controls and layouts.
+    window.localStorage.removeItem('quota.backgroundOpacity');
     window.localStorage.removeItem('quota.pinnedAccounts');
     window.localStorage.removeItem('quota.autoRefreshEnabled');
     window.localStorage.removeItem('quota.autoRefreshIntervalSeconds');
@@ -72,28 +73,30 @@ function clearRetiredPreferences() {
 
 export function useAppearance() {
   const [themeMode, setThemeMode] = useState(readStoredThemeMode);
-  const [preferredOpacity, setBackgroundOpacity] = useState(readStoredBackgroundOpacity);
+  const [preferredOpacity, setWindowOpacity] = useState(readStoredWindowOpacity);
   const [opacitySupported, setOpacitySupported] = useState<boolean>();
+  const [compositorRevision, recheckCompositor] = useReducer((revision: number) => revision + 1, 0);
   const appearanceReady = opacitySupported !== undefined;
-  const backgroundOpacity = opacitySupported ? preferredOpacity : MAX_BACKGROUND_OPACITY;
+  const windowOpacity = opacitySupported ? preferredOpacity : MAX_WINDOW_OPACITY;
   const [usageDisplayMode, setUsageDisplayMode] = useState(readStoredUsageDisplayMode);
 
   useEffect(clearRetiredPreferences, []);
 
   useEffect(() => {
-    let active = true;
-    const stop = listen<boolean>('background-opacity-support-changed', ({ payload }) => {
-      if (active) setOpacitySupported(payload);
-    }).catch(() => undefined);
-    // Only a known unsupported X11 backend should disable the control.
-    void invoke<boolean>('supports_background_opacity').catch(() => true).then((supported) => {
-      if (active) setOpacitySupported((current) => current ?? supported);
-    });
-    return () => {
-      active = false;
-      void stop.then((unlisten) => unlisten?.());
-    };
+    const stop = listen('window-compositing-changed', () => recheckCompositor()).catch(() => undefined);
+    return () => { void stop.then((unlisten) => unlisten?.()); };
   }, []);
+
+  // Apply the saved value before showing the window, and retry it if the X11 compositor changes.
+  useEffect(() => {
+    let active = true;
+    void invoke<boolean>('set_window_opacity', { percent: preferredOpacity })
+      .catch(() => false)
+      .then((supported) => {
+        if (active) setOpacitySupported(supported);
+      });
+    return () => { active = false; };
+  }, [preferredOpacity, compositorRevision]);
 
   useLayoutEffect(() => {
     storeThemeMode(themeMode);
@@ -110,10 +113,6 @@ export function useAppearance() {
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
   }, [themeMode]);
-
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty('--background-opacity', String(backgroundOpacity / 100));
-  }, [backgroundOpacity]);
 
   useEffect(() => {
     if (!appearanceReady) return;
@@ -144,7 +143,7 @@ export function useAppearance() {
 
   return {
     themeMode, setThemeMode,
-    backgroundOpacity, setBackgroundOpacity, opacitySupported,
+    windowOpacity, setWindowOpacity, opacitySupported,
     usageDisplayMode, setUsageDisplayMode,
   };
 }

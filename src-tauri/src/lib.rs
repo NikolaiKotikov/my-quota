@@ -10,6 +10,7 @@ mod refresh_alarm;
 mod refresh_http;
 mod startup_window;
 mod tray;
+mod window_opacity;
 
 pub fn run() {
     tauri::Builder::default()
@@ -31,7 +32,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             refresh_alarm::set_refresh_alarm,
-            startup_window::supports_background_opacity,
+            window_opacity::set_window_opacity,
             startup_window::get_startup_window_size,
             startup_window::set_startup_window_size,
             tray::update_tray_menu,
