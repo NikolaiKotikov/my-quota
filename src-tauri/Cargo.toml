@@ -1,23 +1,20 @@
 [package]
 name = "quota"
 version = "1.7.1"
-description = "Track your AI usage in one place."
+description = "Track Codex and Cursor usage on Linux."
 authors = ["Pink Pixel <admin@pinkpixel.dev>"]
 license = "Apache-2.0"
-repository = "https://github.com/pinkpixel-dev/quota"
+repository = "https://github.com/NikolaiKotikov/my-quota"
 edition = "2021"
 
 [lib]
 name = "quota_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-quota-core = { path = "../quota-core" }
 tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -30,11 +27,5 @@ reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-feature
 sha2 = "0.10"
 tokio = { version = "1", features = ["time"] }
 urlencoding = "2"
-tiny_http = "0.12"
 rusqlite = { version = "0.31", features = ["bundled"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-dispatch2 = "0.3"

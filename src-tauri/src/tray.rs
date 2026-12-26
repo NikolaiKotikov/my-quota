@@ -245,8 +245,8 @@ mod tests {
     #[test]
     fn normalizes_whitespace_and_menu_mnemonics() {
         assert_eq!(
-            normalize_row("  Claude & GPT\n5h 80%  "),
-            Some("Claude && GPT 5h 80%".to_string())
+            normalize_row("  Codex & Cursor\n5h 80%  "),
+            Some("Codex && Cursor 5h 80%".to_string())
         );
         assert_eq!(normalize_row(" \n\t "), None);
     }

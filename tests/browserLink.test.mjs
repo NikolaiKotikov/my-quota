@@ -18,8 +18,8 @@ const browserSelect = 'dialog label:has(option[value="default"]) select';
 const address = 'dialog input[type="url"]';
 const submit = 'dialog button[type="submit"]';
 const stored = () => JSON.parse(window.localStorage.getItem('quota.accounts.codex'));
-const saved = (browserLink, key = 'codex') => (win) => {
-  win.localStorage.setItem('quota.accounts.' + key, JSON.stringify({
+const saved = (browserLink) => (win) => {
+  win.localStorage.setItem('quota.accounts.codex', JSON.stringify({
     a: { enabled: true, intervalSeconds: 30, browserLink },
   }));
 };
@@ -38,17 +38,9 @@ function change(selector, value) {
   });
 }
 
-test('default pages follow provider, API server and plan', () => {
-  const defaults = {
-    codex: url, cursor: 'https://cursor.com/dashboard/usage', kiro: 'https://app.kiro.dev/account/usage',
-    githubCopilot: 'https://github.com/settings/billing', claude: 'https://claude.ai/settings/usage',
-    grok: 'https://grok.com/dashboard/usage', antigravity: 'https://antigravity.google.com/',
-    opencodeGo: 'https://opencode.ai/workspace',
-  };
-  for (const [provider, value] of Object.entries(defaults)) {
-    assert.equal(defaultAccountUrl(provider, account), value);
-  }
-  assert.equal(defaultAccountUrl('githubCopilot', { plan: 'business' }), 'https://github.com/settings/copilot/features');
+test('default pages follow provider and API server', () => {
+  assert.equal(defaultAccountUrl('codex', account), url);
+  assert.equal(defaultAccountUrl('cursor', account), 'https://cursor.com/dashboard/usage');
   for (const apiBaseUrl of [undefined, 'https://api.openai.com/v1/']) {
     assert.equal(defaultAccountUrl('codex', { authMode: 'apikey', apiBaseUrl }), 'https://platform.openai.com/usage');
   }
@@ -220,12 +212,12 @@ test('a reconnect using Ask every time never saves the provider sign-in URL', as
   assert.equal(find(title).title, 'Open in Chrome · Личный\n' + custom);
 });
 
-test('Grok never falls back to another browser when a bound profile goes missing during sign-in', async (t) => {
+test('Codex never falls back to another browser when a bound profile goes missing during sign-in', async (t) => {
   const { click, find } = await mount(t, {
-    list_grok_accounts: list({ ...account, quota: { productUsage: [] }, requiresReauthentication: true }),
-    grok_oauth_login_start: () => ({ authUrl: 'https://accounts.x.ai/oauth2/device', loginId: 'login' }),
+    list_codex_accounts: list({ ...account, requiresReauthentication: true }),
+    codex_oauth_login_start: () => ({ authUrl: 'https://auth.openai.com/oauth/authorize', loginId: 'login' }),
     open_external_url: () => { throw 'CHROME_PROFILE_UNAVAILABLE: removed'; },
-  }, saved({ browser: 'chrome', profile: personal }, 'grok'));
+  }, saved({ browser: 'chrome', profile: personal }));
   const fallback = t.mock.method(window, 'open', () => null);
   await click('.reauthentication-alert button');
   await click('.auth-panel button:first-child');
@@ -233,28 +225,26 @@ test('Grok never falls back to another browser when a bound profile goes missing
   assert.equal(fallback.mock.callCount(), 0);
 });
 
-for (const provider of ['codex', 'claude', 'grok']) {
-  test(provider + ' reconnect binds the account and opens only the provider URL, normal sign-in stays independent', async (t) => {
-    const starts = [];
-    const opened = [];
-    const authUrl = 'https://example.test/authorize?code=temp';
-    const { click, find } = await mount(t, {
-      ['list_' + provider + '_accounts']: list({ ...account, quota: { productUsage: [] }, requiresReauthentication: true }),
-      [provider + '_oauth_login_start']: ({ expectedAccountId }) => {
-        starts.push(expectedAccountId);
-        return { authUrl, loginId: 'login' };
-      },
-      open_external_url: (args) => opened.push(args),
-      open_account_url: () => assert.fail('sign-in must use the allowlisted command'),
-    }, saved({ browser: 'chrome', profile: personal, url: custom }, provider));
-    await click('.reauthentication-alert button');
-    assert.match(find('.auth-panel').textContent, /dev@example.org/);
-    await click('.auth-panel button:first-child');
-    assert.deepEqual(opened, [{ url: authUrl, profileId: personal.id }]);
-    await click('.auth-panel button:last-child');
-    await click('[data-row="' + provider + '"] button');
-    await click('.auth-panel button:first-child');
-    assert.deepEqual(starts, [account.id, undefined]);
-    assert.deepEqual(opened.at(-1), { url: authUrl, profileId: undefined });
-  });
-}
+test('Codex reconnect binds the account and opens only the provider URL, normal sign-in stays independent', async (t) => {
+  const starts = [];
+  const opened = [];
+  const authUrl = 'https://example.test/authorize?code=temp';
+  const { click, find } = await mount(t, {
+    list_codex_accounts: list({ ...account, requiresReauthentication: true }),
+    codex_oauth_login_start: ({ expectedAccountId }) => {
+      starts.push(expectedAccountId);
+      return { authUrl, loginId: 'login' };
+    },
+    open_external_url: (args) => opened.push(args),
+    open_account_url: () => assert.fail('sign-in must use the allowlisted command'),
+  }, saved({ browser: 'chrome', profile: personal, url: custom }));
+  await click('.reauthentication-alert button');
+  assert.match(find('.auth-panel').textContent, /dev@example.org/);
+  await click('.auth-panel button:first-child');
+  assert.deepEqual(opened, [{ url: authUrl, profileId: personal.id }]);
+  await click('.auth-panel button:last-child');
+  await click('[data-row="codex"] button');
+  await click('.auth-panel button:first-child');
+  assert.deepEqual(starts, [account.id, undefined]);
+  assert.deepEqual(opened.at(-1), { url: authUrl, profileId: undefined });
+});

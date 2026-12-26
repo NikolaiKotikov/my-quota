@@ -1,15 +1,14 @@
+use crate::accounts::{quota_storage_dir, read_index, write_atomic, AccountList};
+use crate::oauth::{generate_base64url_token, pkce_challenge};
+use crate::refresh_http;
 use base64::Engine;
-use quota_core::accounts::{read_index, AccountList};
-use quota_core::refresh_http;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 const REAUTHENTICATE: &str = "Cursor session expired. Re-import or reconnect your account.";
-const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "cursor_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "cursor_accounts.json";
 
@@ -31,8 +30,7 @@ const OAUTH_TIMEOUT_SECONDS: i64 = 300;
 // Pending OAuth state
 // ---------------------------------------------------------------------------
 
-static PENDING_CURSOR_OAUTH: std::sync::LazyLock<Arc<Mutex<Option<PendingCursorOAuth>>>> =
-    std::sync::LazyLock::new(|| Arc::new(Mutex::new(None)));
+static PENDING_CURSOR_OAUTH: Mutex<Option<PendingCursorOAuth>> = Mutex::new(None);
 
 #[derive(Debug, Clone)]
 struct PendingCursorOAuth {
@@ -47,7 +45,7 @@ struct PendingCursorOAuth {
 // Disk storage types
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct StoredCursorAccount {
     id: String,
     email: String,
@@ -240,21 +238,8 @@ fn normalize_str(s: Option<&str>) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Utility: PKCE + UUID
+// Utility: UUID
 // ---------------------------------------------------------------------------
-
-fn generate_code_verifier() -> String {
-    let mut rng = rand::thread_rng();
-    let bytes: Vec<u8> = (0..32).map(|_| rng.gen::<u8>()).collect();
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn generate_code_challenge(verifier: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(verifier.as_bytes());
-    let digest = hasher.finalize();
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest)
-}
 
 fn generate_uuid() -> String {
     let mut rng = rand::thread_rng();
@@ -427,41 +412,12 @@ fn resolve_membership(profile: &StripeProfileResponse) -> Option<String> {
 // Storage helpers
 // ---------------------------------------------------------------------------
 
-fn quota_storage_dir() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or_else(|| "Could not locate home directory".to_string())?;
-    let dir = home.join(DATA_DIR);
-    fs::create_dir_all(&dir)
-        .map_err(|e| format!("Could not create Quota data directory: {}", e))?;
-    Ok(dir)
-}
-
-fn accounts_dir_in(storage_dir: &Path) -> PathBuf {
-    storage_dir.join(ACCOUNTS_DIR)
-}
-
 fn index_path_in(storage_dir: &Path) -> PathBuf {
     storage_dir.join(ACCOUNTS_INDEX_FILE)
 }
 
 fn account_path_in(storage_dir: &Path, id: &str) -> PathBuf {
-    accounts_dir_in(storage_dir).join(format!("{}.json", id))
-}
-
-fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "No parent directory".to_string())?;
-    fs::create_dir_all(parent).map_err(|e| format!("Could not create directory: {}", e))?;
-    let tmp = parent.join(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("cursor"),
-        std::process::id()
-    ));
-    fs::write(&tmp, content).map_err(|e| format!("Could not write temp file: {}", e))?;
-    fs::rename(&tmp, path).map_err(|e| format!("Could not rename temp file: {}", e))?;
-    Ok(())
+    storage_dir.join(ACCOUNTS_DIR).join(format!("{}.json", id))
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<CursorAccountIndex, String> {
@@ -867,49 +823,30 @@ pub async fn import_cursor_from_local() -> Result<CursorAccountSummary, String> 
         );
     }
 
-    let now = now_ts();
-    let mut account = StoredCursorAccount {
-        id: String::new(), // set after meta fetch
+    connect_account(StoredCursorAccount {
         email,
         auth_id,
-        sign_up_type: None,
         membership_type,
-        subscription_status: None,
         access_token,
         refresh_token,
         source: "local".to_string(),
-        total_percent: None,
-        auto_percent: None,
-        api_percent: None,
-        billing_cycle_end: None,
-        plan_used: None,
-        plan_limit: None,
-        on_demand_enabled: None,
-        on_demand_used: None,
-        on_demand_limit: None,
-        quota_query_last_error: None,
-        usage_updated_at: None,
-        created_at: now,
-        last_used: now,
-    };
+        ..Default::default()
+    })
+    .await
+}
 
+// Both login paths need the email from the profile before deriving the saved ID.
+async fn connect_account(mut account: StoredCursorAccount) -> Result<CursorAccountSummary, String> {
+    account.created_at = now_ts();
     account = do_refresh_account(account).await;
-
-    let id_email = if account.email.contains('@') {
-        account.email.clone()
-    } else {
-        format!("__tok__{:x}", md5::compute(account.access_token.as_bytes()))
-    };
-    account.id = build_account_id(&id_email, &account.access_token);
-
-    let dir = quota_storage_dir()?;
-    upsert_account_in(&dir, account)
+    account.id = build_account_id(&account.email, &account.access_token);
+    upsert_account_in(&quota_storage_dir()?, account)
 }
 
 #[tauri::command]
 pub fn cursor_oauth_login_start() -> Result<CursorOAuthStartResponse, String> {
-    let code_verifier = generate_code_verifier();
-    let code_challenge = generate_code_challenge(&code_verifier);
+    let code_verifier = generate_base64url_token();
+    let code_challenge = pkce_challenge(&code_verifier);
     let uuid = generate_uuid();
     let login_id = uuid.clone();
 
@@ -1031,43 +968,15 @@ pub async fn cursor_oauth_login_complete(login_id: String) -> Result<CursorAccou
                         .map(normalize_email)
                         .unwrap_or_default();
 
-                    let now = now_ts();
-                    let mut account = StoredCursorAccount {
-                        id: String::new(),
+                    return connect_account(StoredCursorAccount {
                         email: email_from_poll,
                         auth_id: poll.auth_id,
-                        sign_up_type: None,
-                        membership_type: None,
-                        subscription_status: None,
                         access_token,
                         refresh_token: Some(refresh_token),
                         source: "oauth".to_string(),
-                        total_percent: None,
-                        auto_percent: None,
-                        api_percent: None,
-                        billing_cycle_end: None,
-                        plan_used: None,
-                        plan_limit: None,
-                        on_demand_enabled: None,
-                        on_demand_used: None,
-                        on_demand_limit: None,
-                        quota_query_last_error: None,
-                        usage_updated_at: None,
-                        created_at: now,
-                        last_used: now,
-                    };
-
-                    account = do_refresh_account(account).await;
-
-                    let id_email = if account.email.contains('@') {
-                        account.email.clone()
-                    } else {
-                        format!("__tok__{:x}", md5::compute(account.access_token.as_bytes()))
-                    };
-                    account.id = build_account_id(&id_email, &account.access_token);
-
-                    let dir = quota_storage_dir()?;
-                    return upsert_account_in(&dir, account);
+                        ..Default::default()
+                    })
+                    .await;
                 }
 
                 tokio::time::sleep(std::time::Duration::from_millis(POLL_INTERVAL_MS)).await;
@@ -1109,19 +1018,6 @@ pub async fn refresh_cursor_account(account_id: String) -> Result<CursorAccountS
 }
 
 #[tauri::command]
-pub async fn refresh_all_cursor_accounts() -> Result<AccountList<CursorAccountSummary>, String> {
-    let dir = quota_storage_dir()?;
-    let index = load_index_in(&dir)?;
-    for id in &index.account_ids {
-        if let Ok(account) = load_account_in(&dir, id) {
-            let refreshed = do_refresh_account(account).await;
-            let _ = upsert_account_in(&dir, refreshed);
-        }
-    }
-    list_accounts_in(&dir)
-}
-
-#[tauri::command]
 pub fn delete_cursor_account(account_id: String) -> Result<(), String> {
     let dir = quota_storage_dir()?;
     let mut index = load_index_in(&dir)?;
@@ -1132,4 +1028,57 @@ pub fn delete_cursor_account(account_id: String) -> Result<(), String> {
         fs::remove_file(&path).map_err(|e| format!("Could not delete Cursor account: {}", e))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_existing_cursor_accounts_without_exposing_credentials_or_losing_partial_results() {
+        let dir = std::env::temp_dir().join(format!("quota-cursor-{}", rand::random::<u64>()));
+        assert!(list_accounts_in(&dir).unwrap().accounts.is_empty());
+        fs::create_dir_all(dir.join("cursor_accounts")).unwrap();
+        fs::write(
+            dir.join("cursor_accounts.json"),
+            r#"{"version":"1.0","account_ids":["work","missing"]}"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("cursor_accounts/work.json"),
+            json!({
+                "id": "work", "email": "work@example.org", "source": "local",
+                "access_token": "private-access", "refresh_token": "private-refresh",
+                "total_percent": 37, "created_at": 1, "last_used": 2
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let list = list_accounts_in(&dir).unwrap();
+        assert_eq!(list.unreadable_count, 1);
+        assert_eq!(list.accounts.len(), 1);
+        assert_eq!(list.accounts[0].total_percent, Some(37));
+        assert!(!serde_json::to_string(&list).unwrap().contains("private-"));
+
+        let mut saved = load_account_in(&dir, "work").unwrap();
+        apply_usage(
+            &mut saved,
+            &json!({
+                "individualUsage": {
+                    "plan": {"totalPercentUsed": 0, "apiPercentUsed": 27},
+                    "onDemand": {"enabled": true, "used": 2.5, "limit": 10}
+                }
+            }),
+        );
+        save_account_in(&dir, &saved).unwrap();
+        let updated = load_account_in(&dir, "work").unwrap();
+        assert_eq!(updated.total_percent, Some(0));
+        assert_eq!(updated.auto_percent, None);
+        assert_eq!(updated.api_percent, Some(27));
+        assert_eq!(updated.on_demand_used, Some(2.5));
+        assert_eq!(updated.refresh_token.as_deref(), Some("private-refresh"));
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

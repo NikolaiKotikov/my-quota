@@ -58,107 +58,33 @@ fn absolute_env_path(name: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// Chrome user-data directory for the current OS.
-///
-/// On Linux this follows Chrome: absolute `CHROME_USER_DATA_DIR`, then
-/// absolute `CHROME_CONFIG_HOME`/`google-chrome`, then the XDG config home.
 fn chrome_user_data_dir() -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(dir) = absolute_env_path("CHROME_USER_DATA_DIR") {
-            return Some(dir);
-        }
-        if let Some(config_home) = absolute_env_path("CHROME_CONFIG_HOME") {
-            return Some(config_home.join("google-chrome"));
-        }
-        dirs::config_dir().map(|dir| dir.join("google-chrome"))
+    if let Some(dir) = absolute_env_path("CHROME_USER_DATA_DIR") {
+        return Some(dir);
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        dirs::data_dir().map(|dir| dir.join("Google").join("Chrome"))
+    if let Some(config_home) = absolute_env_path("CHROME_CONFIG_HOME") {
+        return Some(config_home.join("google-chrome"));
     }
-
-    #[cfg(target_os = "windows")]
-    {
-        dirs::data_local_dir().map(|dir| dir.join("Google").join("Chrome").join("User Data"))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    {
-        None
-    }
+    dirs::config_dir().map(|dir| dir.join("google-chrome"))
 }
 
 fn find_chrome_executable() -> Option<PathBuf> {
-    chrome_executable_candidates()
+    ["google-chrome", "google-chrome-stable"]
         .into_iter()
-        .find(|path| path.is_file())
+        .find_map(find_in_absolute_path)
+        .or_else(|| {
+            [
+                "/usr/bin/google-chrome",
+                "/usr/bin/google-chrome-stable",
+                "/opt/google/chrome/google-chrome",
+                "/opt/google/chrome/chrome",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+        })
 }
 
-fn chrome_executable_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-
-    #[cfg(target_os = "linux")]
-    {
-        for name in ["google-chrome", "google-chrome-stable"] {
-            if let Some(path) = find_in_absolute_path(name) {
-                candidates.push(path);
-            }
-        }
-        candidates.push(PathBuf::from("/usr/bin/google-chrome"));
-        candidates.push(PathBuf::from("/usr/bin/google-chrome-stable"));
-        candidates.push(PathBuf::from("/opt/google/chrome/google-chrome"));
-        candidates.push(PathBuf::from("/opt/google/chrome/chrome"));
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        candidates.push(PathBuf::from(
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        ));
-        if let Some(home) = dirs::home_dir() {
-            candidates.push(
-                home.join("Applications")
-                    .join("Google Chrome.app")
-                    .join("Contents")
-                    .join("MacOS")
-                    .join("Google Chrome"),
-            );
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        if let Some(local) = dirs::data_local_dir() {
-            candidates.push(
-                local
-                    .join("Google")
-                    .join("Chrome")
-                    .join("Application")
-                    .join("chrome.exe"),
-            );
-        }
-        for key in ["PROGRAMFILES", "PROGRAMFILES(X86)"] {
-            if let Some(program_files) = absolute_env_path(key) {
-                candidates.push(
-                    program_files
-                        .join("Google")
-                        .join("Chrome")
-                        .join("Application")
-                        .join("chrome.exe"),
-                );
-            }
-        }
-    }
-
-    candidates
-        .into_iter()
-        .filter(|path| path.is_absolute())
-        .collect()
-}
-
-#[cfg(target_os = "linux")]
 fn find_in_absolute_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
@@ -310,7 +236,6 @@ pub(crate) fn spawn_chrome(chrome_exe: &Path, profile_id: &str, url: &str) -> Re
     for arg in chrome_launch_args(profile_id, url) {
         command.arg(arg);
     }
-    crate::external_open::sanitize_appimage_env(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

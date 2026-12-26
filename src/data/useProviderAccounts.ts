@@ -4,7 +4,7 @@ import {
   DEFAULT_SETTINGS, nextRefreshAt, readAccountSettings, storeAccountSettings,
   supportsRefresh, type AccountSettings, type QuotaAccount,
 } from './accountRefresh';
-import type { TrayProviderKey } from './trayRows';
+import type { ProviderKey } from './providers';
 import { defaultAccountUrl, type AccountBrowserSettings } from './browserLink';
 import { useHeaderRefresh } from './useHeaderRefresh';
 
@@ -19,7 +19,7 @@ function messageOf(cause: unknown) {
 }
 
 export function useProviderAccounts<T extends QuotaAccount>(
-  provider: TrayProviderKey,
+  provider: ProviderKey,
   list: () => Promise<AccountList<T>>,
   refresh: (id: string) => Promise<T>,
   remove: (id: string) => Promise<void>,
@@ -204,7 +204,7 @@ export function useProviderAccounts<T extends QuotaAccount>(
   const accountsRefresh = useHeaderRefresh(refreshAll, refreshDisabled);
 
   return {
-    accounts, setAccounts, busy, setBusy, error, setError,
+    key: provider, accounts, setAccounts, busy, setBusy, error, setError,
     loading: source === 'pending',
     loadError, retrying,
     retry: async () => { await read('retry'); },

@@ -16,18 +16,16 @@ interface UsageCardHeaderProps extends UsageCardActions {
   provider: string;
   label: string | null | undefined;
   plan?: string | null;
-  organization?: string | null;
 }
 
 export function UsageCardHeader({
-  provider, label, plan, organization, busy, pinned, refresh, browser, dashboardMode, onTogglePin, onRemove,
+  provider, label, plan, busy, pinned, refresh, browser, dashboardMode, onTogglePin, onRemove,
 }: UsageCardHeaderProps) {
   const name = label?.trim() || 'Unknown account';
   const at = name.indexOf('@');
   const badge = plan?.trim();
-  const subtitle = organization?.trim();
   const heading = at > 0 ? <>{name.slice(0, at)}<wbr />{name.slice(at)}</> : name;
-  const accountLabel = [provider, name, subtitle].filter(Boolean).join(' · ');
+  const accountLabel = `${provider} · ${name}`;
 
   return (
     <div className="usage-card__header">
@@ -42,7 +40,6 @@ export function UsageCardHeader({
           </h2>
           {badge && badge.toLowerCase() !== 'unknown' ? <span className="plan-badge">{badge}</span> : null}
         </div>
-        {subtitle ? <p>{subtitle}</p> : null}
       </div>
       <div className="button-row usage-card__actions">
         {!dashboardMode ? (

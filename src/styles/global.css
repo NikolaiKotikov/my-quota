@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    Inter, ui-sans-serif, system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
   font-synthesis: none;
@@ -13,11 +13,9 @@
   --panel-strong: #1e2226;
   --surface: rgba(23, 26, 29, 0.9);
   --surface-muted: rgba(23, 26, 29, 0.72);
-  --surface-strong: rgba(30, 34, 38, 0.92);
   --surface-header: rgba(30, 34, 38, 0.88);
   --surface-page-header: rgba(17, 19, 21, 0.9);
   --button-bg: #111315;
-  --code-bg: #101214;
   --bar-bg: #0f1113;
   --line: #2a3035;
   --line-soft: #202529;
@@ -47,11 +45,9 @@
   --panel-strong: #eef3f3;
   --surface: rgba(255, 255, 255, 0.92);
   --surface-muted: rgba(255, 255, 255, 0.78);
-  --surface-strong: rgba(238, 243, 243, 0.95);
   --surface-header: rgba(232, 238, 238, 0.92);
   --surface-page-header: rgba(244, 247, 247, 0.9);
   --button-bg: #ffffff;
-  --code-bg: #e9eeee;
   --bar-bg: #dfe7e7;
   --line: #cdd8d8;
   --line-soft: #dfe7e7;
@@ -93,7 +89,6 @@ body {
 
 button,
 input,
-textarea,
 select {
   font: inherit;
 }
@@ -125,15 +120,6 @@ button:hover {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.52;
-}
-
-code {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--code-bg);
-  color: var(--accent);
-  padding: 0.14rem 0.32rem;
-  font-size: 0.9em;
 }
 
 .app-shell {
@@ -242,13 +228,6 @@ code {
 .brand-icon--large {
   width: 26px;
   height: 26px;
-}
-
-.integration-card__icon img {
-  display: block;
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
 }
 
 .account-view-toolbar span {
@@ -719,29 +698,6 @@ code {
   gap: 16px;
 }
 
-.usage-card__groups {
-  display: grid;
-  gap: 14px;
-}
-
-.usage-card__group {
-  display: grid;
-  gap: 14px;
-  padding-block: 2px 8px;
-}
-
-.usage-card__group + .usage-card__group {
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
-}
-
-.usage-card__group h3 {
-  margin: 0;
-  color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 720;
-}
-
 .usage-metric {
   display: grid;
   gap: 7px;
@@ -758,12 +714,8 @@ code {
 
 .usage-metric__line strong {
   color: var(--success);
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-family: ui-monospace, monospace;
   font-size: 0.92rem;
-}
-
-.usage-metric--emphasized .usage-metric__line strong {
-  color: var(--danger);
 }
 
 .usage-metric__bar {
@@ -778,10 +730,6 @@ code {
   height: 100%;
   border-radius: inherit;
   background: var(--success);
-}
-
-.usage-metric--emphasized .usage-metric__bar span {
-  background: var(--danger);
 }
 
 .usage-metric--remaining-low .usage-metric__line strong {
@@ -802,7 +750,7 @@ code {
 
 .usage-metric__meta {
   color: var(--subtle);
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-family: ui-monospace, monospace;
   font-size: 0.78rem;
   text-align: right;
 }
@@ -832,42 +780,6 @@ code {
   color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.55;
-}
-
-.auth-panel__fields {
-  display: grid;
-  gap: 10px;
-}
-
-.auth-panel__fields label {
-  display: grid;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.auth-panel__fields input,
-.auth-panel__fields textarea {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--button-bg);
-  color: var(--text);
-  padding: 10px 11px;
-  font-size: 0.86rem;
-  line-height: 1.4;
-}
-
-.auth-panel__fields textarea {
-  min-height: 86px;
-  resize: vertical;
-}
-
-.auth-panel__fields input:focus,
-.auth-panel__fields textarea:focus {
-  border-color: var(--accent-focus);
-  outline: none;
 }
 
 .account-panel__error {
@@ -1271,7 +1183,6 @@ code {
     grid-template-columns: 42px minmax(0, 1fr);
   }
 
-  .integration-row > button,
   .integration-row__actions {
     grid-column: 1 / -1;
   }

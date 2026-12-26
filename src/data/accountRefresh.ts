@@ -1,4 +1,4 @@
-import type { TrayProviderKey } from './trayRows';
+import type { ProviderKey } from './providers';
 import { readBrowserLink, type BrowserLink } from './browserLink.ts';
 
 export const REFRESH_INTERVALS = [30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -22,7 +22,7 @@ export interface QuotaAccount {
   quotaQueryLastErrorAt?: number | null;
 }
 
-export function readAccountSettings(provider: TrayProviderKey) {
+export function readAccountSettings(provider: ProviderKey) {
   const settings = new Map<string, AccountSettings>();
   try {
     const stored = JSON.parse(window.localStorage.getItem(`quota.accounts.${provider}`) ?? '{}');
@@ -43,7 +43,7 @@ export function readAccountSettings(provider: TrayProviderKey) {
   return settings;
 }
 
-export function storeAccountSettings(provider: TrayProviderKey, settings: Map<string, AccountSettings>) {
+export function storeAccountSettings(provider: ProviderKey, settings: Map<string, AccountSettings>) {
   try {
     const key = `quota.accounts.${provider}`;
     if (settings.size) window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(settings)));
@@ -53,7 +53,7 @@ export function storeAccountSettings(provider: TrayProviderKey, settings: Map<st
   }
 }
 
-export function supportsRefresh(provider: TrayProviderKey, account: QuotaAccount) {
+export function supportsRefresh(provider: ProviderKey, account: QuotaAccount) {
   return provider !== 'codex' || account.authMode !== 'apikey';
 }
 

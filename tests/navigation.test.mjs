@@ -89,7 +89,7 @@ test('Integrations reveals the active form and error, then returns to the row on
 
 test('a successful import reveals the provider without undoing collapse or visibility preferences', async (t) => {
   const { click, find } = await mount(t, {
-    list_claude_accounts: list({ ...codex, id: 'a' }),
+    list_cursor_accounts: list({ id: 'a', email: 'test@example.org' }),
     import_codex_from_local: () => codex,
   }, win => win.localStorage.setItem('quota.collapsedProviders', '["codex"]'));
   const targets = trackScroll(t);
@@ -107,26 +107,29 @@ test('a successful import reveals the provider without undoing collapse or visib
   assert.equal(find('.dashboard-view').scrollTop, 75);
 });
 
-test('OpenCode Go key submission returns to its Dashboard section', async (t) => {
-  const { click, find } = await mount(t, {
-    add_opencode_go_account: () => ({ id: 'key', label: 'Work', usage: { fiveHour: {}, weekly: {}, monthly: {} } }),
+test('Cursor opens its verification link and completes the login without a second usage request', async (t) => {
+  const account = { id: 'user', email: 'work@example.org', totalPercent: 35 };
+  const verificationUri = 'https://cursor.com/loginDeepControl?uuid=test';
+  const opened = [];
+  const { click, find, commands } = await mount(t, {
+    cursor_oauth_login_start: () => ({ loginId: 'cursor-login', verificationUri }),
+    open_external_url: ({ url }) => opened.push(url),
+    cursor_oauth_login_complete: ({ loginId }) => {
+      assert.equal(loginId, 'cursor-login');
+      return account;
+    },
   });
   const targets = trackScroll(t);
   await click(add);
-  await click('[data-row="opencodeGo"] button');
-  assert.equal(targets.at(-1).dataset.auth, 'opencodeGo');
-  assert.equal(document.activeElement.type, 'password');
-  await click(dashboard);
-  await click(add);
-  assert.notEqual(document.activeElement.type, 'password');
-  await act(() => {
-    const field = find('input[type="password"]');
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(field, 'test-key');
-    field.dispatchEvent(new window.Event('input', { bubbles: true }));
-  });
-  await click('form button[type="submit"]');
+  assert.deepEqual([...document.querySelectorAll('.integration-row h2')].map(el => el.textContent), ['Codex', 'Cursor']);
+  await click('[data-row="cursor"] button');
+  await click('[data-auth="cursor"] button:first-child');
+  assert.deepEqual(opened, [verificationUri]);
+  await click('[data-auth="cursor"] .button-primary');
   assert.equal(find('h1').textContent, 'Dashboard');
-  assert.equal(targets.at(-1), find('[data-provider="opencodeGo"]'));
+  assert.equal(targets.at(-1), find('[data-provider="cursor"]'));
+  assert.match(find('.usage-card').textContent, /work@example.org.*65% left/);
+  assert.ok(!commands.includes('refresh_cursor_account'));
 });
 
 for (const revisit of [false, true]) {
@@ -151,15 +154,15 @@ test('showing another login panel within Integrations does not invalidate a pend
   const login = Promise.withResolvers();
   const pending = Promise.withResolvers();
   const { click, find } = await mount(t, {
-    claude_oauth_login_start: () => login.promise,
+    cursor_oauth_login_start: () => login.promise,
     import_codex_from_local: () => pending.promise,
   });
   const targets = trackScroll(t);
   await click(add);
-  await click('[data-row="claude"] button');
+  await click('[data-row="cursor"] button');
   await click(importLocal);
-  await act(() => login.resolve({ loginId: 'claude' }));
-  assert.equal(targets.at(-1), find('[data-auth="claude"]'));
+  await act(() => login.resolve({ loginId: 'cursor' }));
+  assert.equal(targets.at(-1), find('[data-auth="cursor"]'));
   await act(() => pending.resolve(codex));
   assert.equal(find('h1').textContent, 'Dashboard');
   assert.equal(targets.at(-1), find('[data-provider="codex"]'));

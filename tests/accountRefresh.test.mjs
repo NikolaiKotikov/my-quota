@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, nextRefreshAt, supportsRefresh } from '../src/data/ac
 import { mount } from './mountApp.mjs';
 
 const codex = (id, extra = {}) => ({ id, email: id + '@example.org', authMode: 'oauth', quota: {}, ...extra });
+const cursor = (id) => ({ id, email: id + '@example.org', totalPercent: 42 });
 const list = (...accounts) => () => ({ accounts, unreadableCount: 0 });
 const prefs = (win, settings, provider = 'codex') =>
   win.localStorage.setItem('quota.accounts.' + provider, JSON.stringify(settings));
@@ -42,7 +43,7 @@ test('absolute deadlines use seconds or milliseconds, prefer a newer attempt, an
   assert.equal(nextRefreshAt(account, { ...enabled, unpinned: true }, undefined, true), Infinity);
   assert.equal(nextRefreshAt({ ...account, requiresReauthentication: true }, enabled, undefined, false), Infinity);
   assert.equal(supportsRefresh('codex', { ...account, authMode: 'apikey' }), false);
-  assert.equal(supportsRefresh('opencodeGo', { id: 'key' }), true);
+  assert.equal(supportsRefresh('cursor', { id: 'c' }), true);
 });
 
 test('legacy preferences reset once, all supported accounts start pinned, cached cards render during refresh', async (t) => {
@@ -125,16 +126,16 @@ test('separate intervals survive hidden providers, collapsed sections, navigatio
   const calls = [];
   const { click, tick } = await mount(t, {
     list_codex_accounts: list(codex('a'), codex('b')),
-    list_claude_accounts: list(codex('a')),
+    list_cursor_accounts: list(cursor('a')),
     refresh_codex_account: ({ accountId }) => { calls.push(accountId); return codex(accountId); },
-    refresh_claude_account: () => { calls.push('claude'); return codex('a'); },
+    refresh_cursor_account: () => { calls.push('cursor'); return cursor('a'); },
   }, (win) => {
     prefs(win, { a: enabled, b: { ...enabled, intervalSeconds: 60 } });
     win.localStorage.setItem('quota.hiddenProviders', '["codex"]');
-    win.localStorage.setItem('quota.collapsedProviders', '["claude"]');
+    win.localStorage.setItem('quota.collapsedProviders', '["cursor"]');
   });
   assert.equal(document.querySelector('.usage-card'), null);
-  assert.deepEqual(calls, ['a', 'b', 'claude']);
+  assert.deepEqual(calls, ['a', 'b', 'cursor']);
   await click(settings);
   await tick(30_000);
   assert.deepEqual(calls.splice(3), ['a']);
@@ -294,17 +295,17 @@ test('section and accounts page keep their own refresh progress across navigatio
 test('Dashboard keeps spinning until both overlapping bulk refreshes finish', async (t) => {
   const first = Promise.withResolvers();
   const second = Promise.withResolvers();
-  const responses = { list_codex_accounts: list(codex('a')), list_claude_accounts: list(codex('b')) };
+  const responses = { list_codex_accounts: list(codex('a')), list_cursor_accounts: list(cursor('b')) };
   const { click, find, commands } = await mount(t, responses);
   responses.refresh_codex_account = () => first.promise;
   await click(bulk);
   assertRefreshingHeader(bulk);
   assert.equal(find(bulk).disabled, false);
-  responses.refresh_claude_account = () => second.promise;
+  responses.refresh_cursor_account = () => second.promise;
   await click(bulk);
   assert.equal(find(bulk).disabled, true);
   assert.equal(commands.filter(cmd => cmd === 'refresh_codex_account').length, 2); // Startup and first click.
-  await act(() => second.resolve(codex('b')));
+  await act(() => second.resolve(cursor('b')));
   assertRefreshingHeader(bulk);
   await act(() => first.resolve(codex('a')));
   assertRefreshingHeader(null);
@@ -378,16 +379,10 @@ test('delete clears preferences only on success, re-adding starts pinned and dis
   assert.equal(find('.refresh-popover select').value, '120');
 });
 
-test('all eight providers support individual refresh and expose consistent actions in both views', async (t) => {
+test('both providers support individual refresh and expose consistent actions in both views', async (t) => {
   const providers = {
-    github_copilot: { githubLogin: 'dev', usage: {} },
     codex: codex('test'),
-    antigravity: { email: 'dev', credits: [], quota: { geminiFiveHour: {}, geminiWeekly: {}, thirdPartyFiveHour: {}, thirdPartyWeekly: {} } },
-    claude: codex('test'),
-    kiro: codex('test'),
     cursor: { email: 'dev' },
-    grok: { email: 'dev', quota: { productUsage: [] } },
-    opencode_go: { label: 'Work', usage: { fiveHour: {}, weekly: {}, monthly: {} } },
   };
   const commands = [];
   const responses = {};
@@ -402,7 +397,7 @@ test('all eight providers support individual refresh and expose consistent actio
   const { click, find } = await mount(t, responses);
   assert.deepEqual(commands.splice(0), Object.keys(providers).map(key => [key, key]));
   for (const key of Object.keys(providers)) {
-    const section = `[aria-labelledby="${key.replaceAll('_', '-')}-section-title"]`;
+    const section = `[aria-labelledby="${key}-section-title"]`;
     assert.equal(find(section + ' .usage-card__actions').children.length, 2);
     await click(section + ' .usage-card__refresh');
     await click(section + ' ' + viewAll);

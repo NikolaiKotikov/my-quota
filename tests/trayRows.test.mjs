@@ -2,18 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildTrayUsageRows } from '../src/data/trayRows.ts';
 
-const order = ['githubCopilot', 'codex', 'antigravity', 'claude', 'kiro', 'cursor', 'grok'];
+const order = ['codex', 'cursor'];
 
 function emptyAccounts() {
-  return {
-    githubCopilot: [],
-    codex: [],
-    antigravity: [],
-    claude: [],
-    kiro: [],
-    cursor: [],
-    grok: [],
-  };
+  return { codex: [], cursor: [] };
 }
 
 test('builds compact rows in the saved provider order', () => {
@@ -77,43 +69,23 @@ test('uses the actual period of each Codex window and omits reset credits from t
   ]);
 });
 
-test('clamps percentages and keeps count-based Copilot usage', () => {
+test('clamps Cursor percentages and keeps on-demand amounts', () => {
   const accounts = emptyAccounts();
-  accounts.githubCopilot.push({
-    id: 'copilot-1',
-    githubLogin: 'octocat',
-    usage: {
-      inlineSuggestionsUsedPercent: -5,
-      chatMessagesUsedPercent: 104,
-      premiumRequestsUsedPercent: null,
-      inlineIncluded: false,
-      chatIncluded: false,
-      premiumIncluded: false,
-      usedPremiumRequests: 12,
-      totalPremiumRequests: 300,
-    },
-    createdAt: 1,
-    lastUsed: 1,
+  accounts.cursor.push({
+    email: 'user@example.com', apiPercent: -5, autoPercent: 104,
+    onDemandEnabled: true, onDemandUsed: 3.5, onDemandLimit: 10,
   });
 
   assert.deepEqual(buildTrayUsageRows(accounts, order, 'used'), [
-    'Copilot · @octocat · Premium 12/300 used · Chat 100% used · Inline 0% used',
+    'Cursor · user@example.com · Auto 100% used · API 0% used · On-demand $3.50/$10.00',
   ]);
 });
 
 test('keeps connected accounts visible when usage has not loaded', () => {
   const accounts = emptyAccounts();
-  accounts.claude.push({
-    id: 'claude-1',
-    email: 'claude@example.com',
-    authMode: 'oauth',
-    quota: {},
-    requiresReauthentication: true,
-    createdAt: 1,
-    lastUsed: 1,
-  });
+  accounts.cursor.push({ id: 'cursor-1', email: 'work@example.com' });
 
   assert.deepEqual(buildTrayUsageRows(accounts, order, 'remaining'), [
-    'Claude · claude@example.com · No usage data yet',
+    'Cursor · work@example.com · No usage data yet',
   ]);
 });

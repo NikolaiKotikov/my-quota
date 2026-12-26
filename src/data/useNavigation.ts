@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { TrayProviderKey as ProviderKey } from './trayRows';
+import type { ProviderKey } from './providers';
 
 type View = 'dashboard' | 'settings' | 'integrations' | ProviderKey;
 
@@ -51,7 +51,6 @@ export function useNavigation() {
 
   return {
     view, shellRef, dashboardRef,
-    focusOpenCodeGo: target?.kind === 'auth' && target.provider === 'opencodeGo',
     openDashboard: () => navigate('dashboard'),
     openSettings: () => navigate('settings'),
     openAccounts: (provider: ProviderKey) => navigate(provider),

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { empty, mount } from './mountApp.mjs';
 
 const codex = { id: 'c', email: 'dev@example.org', authMode: 'oauth', quota: {} };
-const claude = { id: 'a', email: 'test@example.org', authMode: 'oauth', quota: {} };
+const cursor = { id: 'a', email: 'test@example.org', totalPercent: 30 };
 const spinner = '.dashboard-view [role="status"] .account-spinner';
 const card = '.dashboard-view .usage-card';
 const warning = '.account-load-warning';
@@ -13,7 +13,7 @@ test('fast startup never flashes an empty state or a spinner', async (t) => {
   const last = Promise.withResolvers();
   const { find, tick, tray } = await mount(t, {
     list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }),
-    list_grok_accounts: () => last.promise,
+    list_cursor_accounts: () => last.promise,
   });
   await tick(149);
   assert.equal(find('.empty-state, .account-spinner, .usage-card'), null);
@@ -31,7 +31,7 @@ test('the Dashboard keeps the spinner for 750 ms while tray data is already avai
   const last = Promise.withResolvers();
   const { find, tick, tray } = await mount(t, {
     list_codex_accounts: () => last.promise,
-    list_claude_accounts: () => ({ accounts: [claude], unreadableCount: 0 }),
+    list_cursor_accounts: () => ({ accounts: [cursor], unreadableCount: 0 }),
   });
   await tick(150);
   assert.ok(find(spinner));
@@ -47,7 +47,7 @@ test('the Dashboard keeps the spinner for 750 ms while tray data is already avai
 
 test('the spinner waits for a slow final provider before confirming an empty list', async (t) => {
   const last = Promise.withResolvers();
-  const { find, tick } = await mount(t, { list_kiro_accounts: () => last.promise });
+  const { find, tick } = await mount(t, { list_cursor_accounts: () => last.promise });
   await tick(150);
   await tick(1000);
   assert.ok(find(spinner));
@@ -63,7 +63,7 @@ test('navigation and Appearance stay available while counts and account actions 
   await tick(150);
   await click('.page-header [aria-label="Add account"]');
   assert.equal(find('.integration-list button:enabled'), null);
-  assert.equal(document.querySelectorAll('.integration-row span').length, 8);
+  assert.equal(document.querySelectorAll('.integration-row span').length, 2);
   for (const status of document.querySelectorAll('.integration-row span')) {
     assert.equal(status.textContent, 'Loading…');
   }
@@ -79,17 +79,17 @@ test('partial reads keep cards and retry only re-reads failed providers', async 
   const retry = Promise.withResolvers();
   const responses = {
     list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 1 }),
-    list_claude_accounts: () => { throw new Error('Index not readable'); },
+    list_cursor_accounts: () => { throw new Error('Index not readable'); },
   };
   const { commands, tray, find, click } = await mount(t, responses);
-  assert.match(find(warning).textContent, /Codex.*1 account file.*Claude.*Index not readable/);
+  assert.match(find(warning).textContent, /Codex.*1 account file.*Cursor.*Index not readable/);
   assert.ok(find(card));
   assert.equal(tray.at(-1).accountStatus, 'partial');
   responses.list_codex_accounts = () => retry.promise;
-  responses.list_claude_accounts = () => empty;
+  responses.list_cursor_accounts = () => empty;
   const beforeRetry = commands.length;
   await click(warning + ' button');
-  assert.deepEqual(commands.slice(beforeRetry).sort(), ['list_claude_accounts', 'list_codex_accounts']);
+  assert.deepEqual(commands.slice(beforeRetry).sort(), ['list_codex_accounts', 'list_cursor_accounts']);
   assert.ok(find(warning + ' button:disabled .account-spinner'));
   assert.ok(find(card));
   assert.equal(find(spinner), null);
@@ -99,12 +99,12 @@ test('partial reads keep cards and retry only re-reads failed providers', async 
 });
 
 test('unreadable accounts never count as a confirmed empty list', async (t) => {
-  const responses = { list_grok_accounts: () => ({ accounts: [], unreadableCount: 1 }) };
+  const responses = { list_cursor_accounts: () => ({ accounts: [], unreadableCount: 1 }) };
   const { find, click, tray } = await mount(t, responses);
   assert.ok(find(warning));
   assert.equal(find('.empty-state'), null);
   assert.equal(tray.at(-1).accountStatus, 'partial');
-  responses.list_grok_accounts = () => empty;
+  responses.list_cursor_accounts = () => empty;
   await click(warning + ' button');
   assert.ok(find('.empty-state'));
 });
@@ -116,7 +116,7 @@ test('an ordinary refresh keeps visible cards, including when the index read fai
   responses.list_codex_accounts = () => refresh.promise;
   await click('.page-header [aria-label="Refresh all accounts"]');
   await tick(1000);
-  assert.deepEqual(commands.slice(8), ['refresh_codex_account', 'list_codex_accounts']);
+  assert.deepEqual(commands.slice(2), ['refresh_codex_account', 'list_codex_accounts']);
   assert.ok(find('.page-header [aria-busy="true"] .account-spinner'));
   assert.ok(!find('.provider-section .account-spinner'));
   assert.equal(find(spinner), null);
@@ -168,7 +168,7 @@ test('an import that repairs a broken account clears the warning after a local c
   responses.list_codex_accounts = () => ({ accounts: [codex], unreadableCount: 0 });
   const row = [...document.querySelectorAll('.integration-row')].find(el => el.querySelector('h2').textContent === 'Codex');
   await act(() => row.querySelector('button:last-child').click());
-  assert.deepEqual(commands.slice(8), ['import_codex_from_local', 'list_codex_accounts']);
+  assert.deepEqual(commands.slice(2), ['import_codex_from_local', 'list_codex_accounts']);
   assert.ok(find(card));
   assert.equal(find(warning), null);
   assert.equal(tray.at(-1).accountStatus, 'ready');
@@ -177,7 +177,7 @@ test('an import that repairs a broken account clears the warning after a local c
 test('startup clears retired alert preferences and Settings keeps only Appearance', async (t) => {
   const { click, find } = await mount(t, {
     list_codex_accounts: () => ({ accounts: [codex], unreadableCount: 0 }),
-    list_claude_accounts: () => ({ accounts: [claude], unreadableCount: 0 }),
+    list_cursor_accounts: () => ({ accounts: [cursor], unreadableCount: 0 }),
   }, (window) => {
     window.localStorage.setItem('quota.notificationsEnabled', 'true');
     window.localStorage.setItem('quota.notificationThreshold', '35');
@@ -194,14 +194,13 @@ test('startup clears retired alert preferences and Settings keeps only Appearanc
   assert.doesNotMatch(find('.page-stack').textContent, /Export JSON|Alert at/);
 });
 
-test('a Copilot refresh failure shows a warning on the cached card without offering a disk retry', async (t) => {
-  const account = { id: 'gh', githubLogin: 'octocat', usage: { premiumRequestsUsedPercent: 30 } };
+test('a Cursor refresh failure shows a warning on the cached card without offering a disk retry', async (t) => {
   const { find, click, tray } = await mount(t, {
-    list_github_copilot_accounts: () => ({ accounts: [account], unreadableCount: 0 }),
-    refresh_github_copilot_account: () => { throw new Error('Refresh failed. Showing saved usage.'); },
+    list_cursor_accounts: () => ({ accounts: [cursor], unreadableCount: 0 }),
+    refresh_cursor_account: () => { throw new Error('Refresh failed. Showing saved usage.'); },
   });
   await click('.page-header [aria-label="Refresh all accounts"]');
-  assert.match(find(card).textContent, /octocat.*Refresh failed/);
+  assert.match(find(card).textContent, /test@example.org.*70% left.*Refresh failed/);
   assert.equal(find(warning), null);
   assert.equal(tray.at(-1).accountStatus, 'ready');
 });

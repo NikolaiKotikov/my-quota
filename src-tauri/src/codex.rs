@@ -1,15 +1,15 @@
+use crate::accounts::{quota_storage_dir, read_index, write_atomic, AccountList};
+use crate::oauth::{generate_base64url_token, pkce_challenge};
+use crate::refresh_http;
 use base64::Engine;
-use quota_core::accounts::{read_index, verify_reauthentication, AccountList};
-use quota_core::refresh_http;
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-const DATA_DIR: &str = ".quota";
 const ACCOUNTS_DIR: &str = "codex_accounts";
 const ACCOUNTS_INDEX_FILE: &str = "codex_accounts.json";
 const CODEX_USAGE_ENDPOINT: &str = "https://chatgpt.com/backend-api/wham/usage";
@@ -23,14 +23,13 @@ const CODEX_OAUTH_TIMEOUT_SECONDS: i64 = 300;
 const CODEX_REAUTHENTICATION_MESSAGE: &str =
     "Codex authorization expired. Reauthenticate to continue.";
 
-static PENDING_CODEX_OAUTH: std::sync::LazyLock<Arc<Mutex<Option<PendingCodexOAuth>>>> =
-    std::sync::LazyLock::new(|| Arc::new(Mutex::new(None)));
+static PENDING_CODEX_OAUTH: Mutex<Option<PendingCodexOAuth>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CodexAccountIndex {
-    pub version: String,
-    pub account_ids: Vec<String>,
+struct CodexAccountIndex {
+    version: String,
+    account_ids: Vec<String>,
 }
 
 impl CodexAccountIndex {
@@ -126,9 +125,9 @@ pub struct CodexQuotaSummary {
 }
 
 #[derive(Debug, Clone)]
-pub struct ParsedCodexQuota {
-    pub plan: Option<String>,
-    pub quota: CodexQuotaSummary,
+struct ParsedCodexQuota {
+    plan: Option<String>,
+    quota: CodexQuotaSummary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -307,16 +306,6 @@ pub async fn refresh_codex_account(account_id: String) -> Result<CodexAccountSum
 }
 
 #[tauri::command]
-pub async fn refresh_all_codex_accounts() -> Result<AccountList<CodexAccountSummary>, String> {
-    let storage_dir = quota_storage_dir()?;
-    let account_ids = load_index_in(&storage_dir)?.account_ids;
-    for account_id in account_ids {
-        let _ = refresh_account_in(&storage_dir, &account_id).await;
-    }
-    list_accounts_in(&storage_dir)
-}
-
-#[tauri::command]
 pub fn delete_codex_account(account_id: String) -> Result<(), String> {
     let storage_dir = quota_storage_dir()?;
     let mut index = load_index_in(&storage_dir)?;
@@ -330,55 +319,8 @@ pub fn delete_codex_account(account_id: String) -> Result<(), String> {
     Ok(())
 }
 
-pub fn import_codex_from_auth_dir_for_test(
-    auth_dir: &Path,
-    storage_dir: &Path,
-) -> Result<CodexAccountSummary, String> {
-    import_from_auth_dir(auth_dir, storage_dir)
-}
-
-pub fn parse_codex_quota_for_test(raw: &serde_json::Value) -> Result<ParsedCodexQuota, String> {
-    parse_quota_from_value(raw)
-}
-
-pub fn apply_codex_token_response_for_test(
-    storage_dir: &Path,
-    account_id: &str,
-    response: &serde_json::Value,
-) -> Result<CodexAccountSummary, String> {
-    upsert_token_response_in(storage_dir, TokenSource::Refresh(account_id), response)
-}
-
-pub fn build_codex_oauth_start_for_test(
-    login_id: &str,
-    state: &str,
-    code_verifier: &str,
-) -> Result<CodexOAuthStartResponse, String> {
-    build_oauth_start(login_id, state, code_verifier)
-}
-
-pub fn classify_codex_refresh_failure_for_test(status: u16, body: &str) -> (String, bool) {
-    let error = classify_token_refresh_failure(status, body);
-    (
-        error.message().to_string(),
-        error.requires_reauthentication(),
-    )
-}
-
 fn now_timestamp() -> i64 {
     chrono::Utc::now().timestamp()
-}
-
-fn generate_base64url_token() -> String {
-    let bytes: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn quota_storage_dir() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or_else(|| "Could not locate home directory".to_string())?;
-    let dir = home.join(DATA_DIR);
-    fs::create_dir_all(&dir).map_err(|err| format!("Could not create data directory: {}", err))?;
-    Ok(dir)
 }
 
 fn codex_home() -> PathBuf {
@@ -395,34 +337,14 @@ fn codex_home() -> PathBuf {
         .join(".codex")
 }
 
-fn accounts_dir_in(storage_dir: &Path) -> PathBuf {
-    storage_dir.join(ACCOUNTS_DIR)
-}
-
 fn index_path_in(storage_dir: &Path) -> PathBuf {
     storage_dir.join(ACCOUNTS_INDEX_FILE)
 }
 
 fn account_path_in(storage_dir: &Path, account_id: &str) -> PathBuf {
-    accounts_dir_in(storage_dir).join(format!("{}.json", account_id))
-}
-
-fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "Could not locate parent directory".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|err| format!("Could not create parent directory: {}", err))?;
-    let temp_path = parent.join(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .and_then(|item| item.to_str())
-            .unwrap_or("quota"),
-        std::process::id()
-    ));
-    fs::write(&temp_path, content).map_err(|err| format!("Could not write temp file: {}", err))?;
-    fs::rename(&temp_path, path).map_err(|err| format!("Could not replace file: {}", err))?;
-    Ok(())
+    storage_dir
+        .join(ACCOUNTS_DIR)
+        .join(format!("{}.json", account_id))
 }
 
 fn load_index_in(storage_dir: &Path) -> Result<CodexAccountIndex, String> {
@@ -432,7 +354,7 @@ fn load_index_in(storage_dir: &Path) -> Result<CodexAccountIndex, String> {
 fn save_index_in(storage_dir: &Path, index: &CodexAccountIndex) -> Result<(), String> {
     let content = serde_json::to_string_pretty(index)
         .map_err(|err| format!("Could not encode Codex account index: {}", err))?;
-    write_string_atomic(&index_path_in(storage_dir), &content)
+    write_atomic(&index_path_in(storage_dir), &content)
 }
 
 fn load_account_in(storage_dir: &Path, account_id: &str) -> Result<StoredCodexAccount, String> {
@@ -444,7 +366,7 @@ fn load_account_in(storage_dir: &Path, account_id: &str) -> Result<StoredCodexAc
 fn save_account_in(storage_dir: &Path, account: &StoredCodexAccount) -> Result<(), String> {
     let content = serde_json::to_string_pretty(account)
         .map_err(|err| format!("Could not encode Codex account: {}", err))?;
-    write_string_atomic(&account_path_in(storage_dir, &account.id), &content)
+    write_atomic(&account_path_in(storage_dir, &account.id), &content)
 }
 
 fn list_accounts_in(storage_dir: &Path) -> Result<AccountList<CodexAccountSummary>, String> {
@@ -613,14 +535,6 @@ fn build_oauth_start(
     })
 }
 
-fn pkce_challenge(code_verifier: &str) -> String {
-    use sha2::{Digest, Sha256};
-
-    let mut hasher = Sha256::new();
-    hasher.update(code_verifier.as_bytes());
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hasher.finalize())
-}
-
 fn pending_oauth() -> Option<PendingCodexOAuth> {
     PENDING_CODEX_OAUTH
         .lock()
@@ -651,10 +565,8 @@ fn start_callback_listener(port: u16) -> Result<(), String> {
         )
     })?;
     std::thread::spawn(move || {
-        for stream in listener.incoming().take(1) {
-            if let Ok(mut stream) = stream {
-                handle_callback_stream(&mut stream);
-            }
+        if let Ok((mut stream, _)) = listener.accept() {
+            handle_callback_stream(&mut stream);
         }
     });
     Ok(())
@@ -839,12 +751,15 @@ fn upsert_token_response_in(
         account_id: existing.as_ref().and_then(|item| item.account_id.clone()),
     })?;
 
-    if let TokenSource::Login(expected) = source {
-        verify_reauthentication(expected, &account.id, || {
-            let saved = load_account_in(storage_dir, &account.id)?;
-            Ok(saved.id == account.id
-                && (saved.user_id.is_none() || saved.user_id == account.user_id))
-        })?;
+    if let TokenSource::Login(Some(expected)) = source {
+        // Check the account and its saved identity before writing any credentials.
+        if expected != account.id {
+            return Err("REAUTH_ACCOUNT_MISMATCH".into());
+        }
+        let saved = load_account_in(storage_dir, expected)?;
+        if saved.id != account.id || (saved.user_id.is_some() && saved.user_id != account.user_id) {
+            return Err("REAUTH_ACCOUNT_MISMATCH".into());
+        }
     }
     if let Some(previous) = existing {
         // Token rotation does not add an account. Retain the local identity, usage
@@ -1235,43 +1150,5 @@ impl StoredCodexAccount {
     }
 }
 
-#[test]
-fn codex_reconnect_cannot_overwrite_a_different_account_or_add_a_new_one() {
-    use serde_json::json;
-    let dir = std::env::temp_dir().join(format!("quota-codex-reconnect-{}", rand::random::<u64>()));
-    let login = |org: &str, token: &str, expected: Option<&str>| {
-        let payload = json!({
-            "email": "dev@example.org",
-            "https://api.openai.com/auth": { "account_id": "id", "organization_id": org }
-        });
-        let body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string());
-        upsert_token_response_in(
-            &dir,
-            TokenSource::Login(expected),
-            &json!({ "id_token": format!("header.{body}.test"), "access_token": token }),
-        )
-    };
-    let personal = login("personal", "personal-token", None).unwrap();
-    let work = login("work", "work-token", None).unwrap();
-    let paths = [
-        index_path_in(&dir),
-        account_path_in(&dir, &personal.id),
-        account_path_in(&dir, &work.id),
-    ];
-    let snapshot = || paths.each_ref().map(|path| fs::read(path).unwrap());
-    let before = snapshot();
-    for org in ["work", "third"] {
-        let err = login(org, "unexpected", Some(&personal.id)).unwrap_err();
-        assert_eq!(err, "REAUTH_ACCOUNT_MISMATCH");
-        assert_eq!(snapshot(), before);
-    }
-    let result = login("personal", "renewed", Some(&personal.id)).unwrap();
-    assert_eq!(personal.id, result.id);
-    assert!(fs::read_to_string(&paths[1]).unwrap().contains("renewed"));
-    // The card was removed in another window while the browser was open.
-    fs::remove_file(&paths[1]).unwrap();
-    let error = login("personal", "late", Some(&personal.id)).unwrap_err();
-    assert!(error.starts_with("Could not read Codex account"));
-    assert!(!paths[1].exists());
-    fs::remove_dir_all(dir).unwrap();
-}
+#[cfg(test)]
+mod tests;

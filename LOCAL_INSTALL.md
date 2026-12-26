@@ -1,83 +1,62 @@
-# Локальная установка Quota на эту машину
+# Сборка и установка Quota на Ubuntu
 
-Эта инструкция для Ubuntu 26.04 с glibc 2.43. Готовый AppImage с GitHub здесь не использовать: внутри него WebKit собран под более новую glibc, и приложение сразу падает с `GLIBC_2.44 not found`.
+Сборка проверена на Ubuntu 26.04, amd64. Приложение называется **Quota**, пакет и исполняемый файл — `quota-desktop`. Системная утилита дисковых квот `/usr/bin/quota` остаётся на месте.
 
-Устанавливайте собранный из этого репозитория пакет `quota-desktop`. Он использует системный WebKit. В меню приложение называется **Quota**, в терминале запускается командой `quota-desktop`.
+## Подготовка
 
-В Ubuntu имя пакета `quota` и путь `/usr/bin/quota` принадлежат утилитам дисковых квот. APT может заменить старую сборку Quota этими утилитами при автоматическом обновлении. В `src-tauri/tauri.linux.conf.json` для пакета и исполняемого файла заданы отдельные имена. Системную `quota` можно оставить установленной и обновлять как обычно.
-
-Аккаунты лежат в `~/.quota`, настройки интерфейса — в `~/.local/share/dev.pinkpixel.quota`. Идентификатор приложения тот же, что у апстрима (`dev.pinkpixel.quota`), поэтому при переходе с AppImage на `.deb` интеграции и настройки подхватываются сами.
-
-## Что поставить один раз
-
-Системные пакеты для сборки Tauri:
+Для сборки нужны Node.js с npm, Rust с Cargo и системные библиотеки GTK и WebKit. Для тестов интерфейса используйте Node.js 24.
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y \
-  libwebkit2gtk-4.1-dev \
-  libgtk-3-dev \
-  libayatana-appindicator3-dev \
-  librsvg2-dev \
-  libssl-dev \
-  libxdo-dev \
-  pkg-config \
-  curl \
-  wget \
-  file \
-  patchelf \
-  build-essential
+  build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev \
+  curl wget file dpkg
 ```
 
-Rust, если `cargo` ещё нет:
+Если Rust ещё не установлен, установите стабильную версию через rustup.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
 . "$HOME/.cargo/env"
 ```
 
-В новом терминале проверить: `rustc --version` и `cargo --version`.
-
-Зависимости фронтенда ставить с официального npm. В пользовательском `~/.npmrc` может быть внутренний registry, на котором `npm install` падает с 404:
+В корне репозитория установите зависимости из `package-lock.json`. Явное указание реестра позволяет использовать публичные пакеты даже при настроенном внутреннем реестре npm.
 
 ```bash
-cd /home/nkotikov/orca/my-quota
-npm install --registry https://registry.npmjs.org
+npm ci --registry https://registry.npmjs.org
 ```
 
 ## Сборка
 
 ```bash
-. "$HOME/.cargo/env"
-cd /home/nkotikov/orca/my-quota
-npm run build:release -- --skip-tests --skip-checksums --bundles deb
+npm run build:release
 ```
 
-Пакет появится в `src-tauri/target/release/bundle/deb/` под именем `quota-desktop_<версия>_amd64.deb`. Сборка проверяет имя пакета, исполняемый файл и ярлык внутри архива даже с `--skip-tests`. Флаг `--skip-checksums` оставляет `SHA256SUMS.txt` без изменений.
+Команда запускает тесты интерфейса и Rust, проверяет типы, собирает приложение и проверяет содержимое пакета. Для повторной сборки без тестов используйте `npm run build:release -- --skip-tests`. Проверки пакета выполняются в обоих случаях.
 
 ## Установка и обновление
 
-Перед обновлением выберите **Quit Quota** в меню значка в трее. Закрытие окна оставляет приложение запущенным.
+Если Quota запущена, выберите **Quit Quota** в меню значка в трее. Закрытие окна оставляет приложение в фоне.
 
-Для установки и обновления берите файл текущей версии. Так старые сборки в той же папке не попадут в команду APT. Флаг `--reinstall` позволяет установить повторную сборку с той же версией.
+Выполните из корня репозитория следующие команды. Они выбирают пакет текущей версии для архитектуры системы. Флаг `--reinstall` позволяет повторно установить сборку той же версии.
 
 ```bash
-cd /home/nkotikov/orca/my-quota
 version=$(node -p "require('./package.json').version")
-deb="./src-tauri/target/release/bundle/deb/quota-desktop_${version}_amd64.deb"
-test "$(dpkg-deb -f "$deb" Package)" = quota-desktop && sudo apt install --reinstall "$deb"
+arch=$(dpkg --print-architecture)
+deb="./src-tauri/target/release/bundle/deb/quota-desktop_${version}_${arch}.deb"
+test "$(dpkg-deb -f "$deb" Package)" = quota-desktop &&
+  test "$(dpkg-deb -f "$deb" Version)" = "$version" &&
+  sudo apt-get install --reinstall --no-remove "$deb"
 ```
 
-Проверьте установку и запуск через ярлык GNOME.
+Проверьте версию и запустите приложение через ярлык.
 
 ```bash
-command -v quota-desktop    # /usr/bin/quota-desktop
-dpkg-query -W quota-desktop # версия из package.json
+dpkg-query -W quota-desktop
 gtk-launch quota-desktop
 ```
 
-При переходе со старого пакета замените в избранном GNOME старый ярлык `Quota.desktop` на `quota-desktop.desktop`. Если в меню две записи Quota, проверьте, остался ли в `~/.local/share/applications/` ярлык AppImage с `Exec`, указывающим на `AppRun`. Такой ярлык можно переименовать, добавив расширение `.bak`.
+## Сохранённые данные
 
-## Если снова взять готовый AppImage
-
-На этой системе апстримный AppImage без правок не запускается. Рабочий обход для уже скачанного файла описан в заметке `agent-tools/notes/quota/appimage-webkit-glibc/webkit-glibc-mismatch.md`: распаковать AppImage и удалить вшитые `libwebkit2gtk-4.1` и `libjavascriptcoregtk-4.1`. Для своей разработки этот путь хуже `.deb`: после каждого обновления AppImage обход придётся повторять.
+При обновлении сохраняется идентификатор `dev.pinkpixel.quota`. Аккаунты Codex и Cursor читаются из `~/.quota`, настройки интерфейса — из `~/.local/share/dev.pinkpixel.quota`, размер окна — из `~/.config/dev.pinkpixel.quota/startup-window-size.json`. Файлы аккаунтов других провайдеров остаются на диске и игнорируются.

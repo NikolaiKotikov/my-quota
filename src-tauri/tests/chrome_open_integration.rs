@@ -3,8 +3,6 @@
 //! The fixture is a temporary directory with stub launchers. The real Chrome
 //! install is never read or started.
 
-#![cfg(target_os = "linux")]
-
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -173,7 +171,7 @@ fn chrome_commands_use_the_isolated_fixture_without_fallback() {
     assert!(!chrome_log.contains("--new-window"), "{chrome_log}");
 
     fs::remove_file(&fixture.chrome_log).ok();
-    let sign_in = "https://github.com/login/device";
+    let sign_in = "https://auth.openai.com/oauth/authorize?state=example";
     block_on(open_external_url(
         sign_in.to_string(),
         Some("Default".to_string()),

@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { invokeAccountList } from './accountList';
+import type { QuotaAccount } from './accountRefresh';
 
-export interface CursorAccountSummary {
-  id: string;
+export interface CursorAccountSummary extends QuotaAccount {
   email: string;
   authId?: string | null;
   signUpType?: string | null;
@@ -18,13 +18,11 @@ export interface CursorAccountSummary {
   onDemandEnabled?: boolean | null;
   onDemandUsed?: number | null;
   onDemandLimit?: number | null;
-  quotaQueryLastError?: string | null;
-  usageUpdatedAt?: number | null;
   createdAt: number;
   lastUsed: number;
 }
 
-export interface CursorOAuthStartResponse {
+interface CursorOAuthStartResponse {
   loginId: string;
   verificationUri: string;
   expiresIn: number;
@@ -39,8 +37,9 @@ export function importCursorFromLocal() {
   return invoke<CursorAccountSummary>('import_cursor_from_local');
 }
 
-export function startCursorOAuthLogin() {
-  return invoke<CursorOAuthStartResponse>('cursor_oauth_login_start');
+export async function startCursorOAuthLogin() {
+  const { loginId, verificationUri } = await invoke<CursorOAuthStartResponse>('cursor_oauth_login_start');
+  return { loginId, authUrl: verificationUri };
 }
 
 export function completeCursorOAuthLogin(loginId: string) {
@@ -53,10 +52,6 @@ export function cancelCursorOAuthLogin(loginId?: string | null) {
 
 export function refreshCursorAccount(accountId: string) {
   return invoke<CursorAccountSummary>('refresh_cursor_account', { accountId });
-}
-
-export function refreshAllCursorAccounts() {
-  return invokeAccountList<CursorAccountSummary>('refresh_all_cursor_accounts');
 }
 
 export function deleteCursorAccount(accountId: string) {

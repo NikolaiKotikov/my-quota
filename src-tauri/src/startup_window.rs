@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 use gtk::prelude::{DisplayExtManual, GtkWindowExt, WidgetExt};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path, sync::Mutex};
@@ -86,7 +85,6 @@ struct Geometry {
 fn normal_geometry(window: &Window) -> Option<Geometry> {
     // Wayland configure events include the title bar and shadows. GTK reports
     // the size accepted by resize(), and sees fullscreen requests from the WM.
-    #[cfg(target_os = "linux")]
     let (inner, outer, scale) = {
         use gtk::gdk::WindowState;
         let gtk = window.gtk_window().ok()?;
@@ -104,17 +102,6 @@ fn normal_geometry(window: &Window) -> Option<Geometry> {
             LogicalSize::new(width, height).to_physical::<u32>(scale),
             LogicalSize::new(rect.width(), rect.height()).to_physical::<u32>(scale),
             scale,
-        )
-    };
-    #[cfg(not(target_os = "linux"))]
-    let (inner, outer, scale) = {
-        if window.is_maximized().ok()? || window.is_fullscreen().ok()? {
-            return None;
-        }
-        (
-            window.inner_size().ok()?,
-            window.outer_size().ok()?,
-            window.scale_factor().ok()?,
         )
     };
     Some(Geometry {
@@ -202,21 +189,19 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         .and_then(|dir| read_size(&dir.join(FILE_NAME)))
         .unwrap_or(default_size);
     // Realize the native surface to measure GTK decorations while still hidden.
-    #[cfg(target_os = "linux")]
     window.gtk_window()?.realize();
     let limits = limits(&window, PhysicalSize::default());
     app.manage(Mutex::new(StartupWindowSize {
         size,
         default_size,
         limits,
-        first_resize: cfg!(target_os = "linux"),
+        first_resize: true,
     }));
 
     // Set the initial size before showing the window. Restoring from the tray
     // simply shows the existing window with its current size.
     let _ = window.set_min_size(Some(limits.minimum));
     let initial = limits.clamp(size);
-    #[cfg(target_os = "linux")]
     {
         let gtk = window.gtk_window()?;
         if gtk.display().backend().is_wayland() {
@@ -227,26 +212,6 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         }
     }
     let _ = window.set_size(initial);
-    // Windows retains the original offset after a resize. A window fitted to
-    // the full work area could otherwise extend past its right or bottom edge.
-    #[cfg(target_os = "windows")]
-    if initial != default_size
-        || initial.width == limits.maximum.width
-        || initial.height == limits.maximum.height
-    {
-        let _ = window.center();
-    }
-    // Tao queues setContentSize on macOS. Queue the first show behind it.
-    #[cfg(target_os = "macos")]
-    {
-        dispatch2::DispatchQueue::main().exec_async(move || {
-            if let Err(error) = window.show() {
-                eprintln!("Could not show the main window: {error}");
-            }
-        });
-        Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
     window.show()
 }
 
@@ -281,15 +246,12 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     settings.limits = next;
     let size = settings.size;
     drop(settings);
-    #[cfg(target_os = "linux")]
     if initial && matches!(event, WindowEvent::Resized(_)) {
         let _ = window.set_resizable(window.config().app.windows[0].resizable);
     }
     if previous == next {
         return;
     }
-    // Changing native size constraints can also restore a maximized window on
-    // Windows. Wait until it is back in normal mode to apply the new minimum.
     if next.can_use_current_size
         && (!previous.can_use_current_size || previous.minimum != next.minimum)
     {

@@ -4,10 +4,6 @@ node_modules/
 # Builds
 dist/
 target/
-src-tauri/target/
-/quota-core/target
-/quota-cli/target
-/quota-cli/release/
 
 # Logs
 *.log
@@ -25,8 +21,6 @@ pnpm-debug.log*
 .DS_Store
 .idea/
 .vscode/
-!quota-vscode/.vscode/
-!quota-vscode/.vscode/*.json
 
 # Tauri
 src-tauri/gen/
@@ -37,9 +31,6 @@ src-tauri/gen/
 .codex
 AGENTS.md
 CLAUDE.md
-
-# Debug / temp
-squashfs-root/
 
 # Other
 DOCS/

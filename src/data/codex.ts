@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { invokeAccountList } from './accountList';
+import type { QuotaAccount } from './accountRefresh';
 
 export interface CodexQuotaSummary {
   // Historical storage keys refer to slots. Durations come from the window itself.
@@ -14,8 +15,7 @@ export interface CodexQuotaSummary {
   availableLimitResets?: number | null;
 }
 
-export interface CodexAccountSummary {
-  id: string;
+export interface CodexAccountSummary extends QuotaAccount {
   email: string;
   authMode: string;
   apiBaseUrl?: string | null;
@@ -24,15 +24,12 @@ export interface CodexAccountSummary {
   accountId?: string | null;
   organizationId?: string | null;
   quota: CodexQuotaSummary;
-  quotaQueryLastError?: string | null;
-  quotaQueryLastErrorAt?: number | null;
   requiresReauthentication: boolean;
-  usageUpdatedAt?: number | null;
   createdAt: number;
   lastUsed: number;
 }
 
-export interface CodexOAuthStartResponse {
+interface CodexOAuthStartResponse {
   loginId: string;
   authUrl: string;
   callbackUrl: string;
@@ -61,10 +58,6 @@ export function cancelCodexOAuthLogin(loginId?: string | null) {
 
 export function refreshCodexAccount(accountId: string) {
   return invoke<CodexAccountSummary>('refresh_codex_account', { accountId });
-}
-
-export function refreshAllCodexAccounts() {
-  return invokeAccountList<CodexAccountSummary>('refresh_all_codex_accounts');
 }
 
 export function deleteCodexAccount(accountId: string) {

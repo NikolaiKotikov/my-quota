@@ -1,184 +1,46 @@
-<p align="center">
-  <img src="icon.png" alt="Quota logo" width="300" height="300">
-</p>
-
 # Quota
 
-Monitor your AI & dev tool usage in one place.
+Quota is a Linux desktop app for monitoring **Codex** and **Cursor** usage across multiple accounts. This fork builds a single Debian package, `quota-desktop`.
 
-Quota is a desktop app for monitoring AI usage across accounts. Connect your accounts to see their usage on the dashboard and choose how often each account refreshes.
+## Build and run
 
-## Supported Providers
+Install Node.js with npm, Rust with Cargo, and the Linux development libraries listed in [LOCAL_INSTALL.md](LOCAL_INSTALL.md). Run these commands from the repository root.
 
-Currently Quota supports the following providers:
+```sh
+npm ci
+npm run build:release
+```
 
-- GitHub Copilot
-- Codex
-- Antigravity
-- Claude Code
-- Kiro
-- Cursor
-- Grok
-- OpenCode Go
+The release script runs the frontend and Rust tests, builds the app and checks the package metadata, executable and desktop entry. The resulting `.deb` is in `src-tauri/target/release/bundle/deb/`. For a quicker rebuild, use `npm run build:release -- --skip-tests`. The package checks still run.
 
-Every provider saves its raw auth info in the Rust backend and only secure account & usage information are sent to the React frontend.
+See [LOCAL_INSTALL.md](LOCAL_INSTALL.md) for installation and updates on Ubuntu.
 
-## Screenshots
+## Connect accounts
 
-### Default Dashboard
+Open **Add account** on the dashboard. Choose **Connect** for browser sign-in or **Import local** to use an existing session.
 
-![Default dashboard](screenshots/default_dashboard.png)
+| Provider | Local import | Dashboard |
+| --- | --- | --- |
+| Codex | `$CODEX_HOME/auth.json`, by default `~/.codex/auth.json` | Reported quota windows, reset times and available limit resets |
+| Cursor | `~/.config/Cursor/User/globalStorage/state.vscdb` | Total, Auto + Composer, API and on-demand usage |
 
-### Compact Dashboard
+Quota stores account files, including credentials, in `~/.quota`. The Rust backend sends account summaries to the interface. Existing Codex and Cursor accounts keep their saved settings. Quota ignores files belonging to other providers.
 
-![Compact dashboard](screenshots/compact_dashboard.png)
+- **View all accounts** lets you pin, unpin or remove accounts. Pinned accounts refresh at startup when eligible. Auto refresh is off by default. Choose an interval from 30 seconds to 1 hour in the card menu. Unpinning pauses auto refresh.
+- Click an account name to choose its HTTPS page, default browser or Chrome profile. Use **Browser settings** in the card menu to change the selection. **Reauthenticate** for Codex checks that the new sign-in matches the account.
+- **Settings** controls the theme, used or remaining percentages and startup window size. When both providers have accounts, you can reorder or hide their dashboard sections.
+- Closing the window keeps Quota running in the system tray. Select **Quit Quota** to exit.
 
-### List Dashboard
+## Development
 
-![List dashboard](screenshots/list_dashboard.png)
-
-### Accounts Page Example
-
-![Accounts page](screenshots/accounts_page.png)
-
-### Refreshing accounts
-
-Quota pins accounts by default and refreshes each pinned account once at launch, even when auto refresh is off. Use the refresh icon on a card to update that account immediately. The **⋮** menu lets you turn on **Auto refresh** and choose an interval from 30 seconds to 1 hour. The default is off with a 2-minute interval.
-
-Open **View all accounts** to unpin, pin or remove an account. Unpinning pauses auto refresh and keeps the selected interval. Hiding a provider, collapsing a section or closing the window to the tray leaves the schedule running. Manual bulk refreshes include unpinned accounts.
-
-### Opening an account in a browser
-
-Click the email address or name on any desktop account card. On the first click, review the suggested HTTPS page, choose the default browser or a Google Chrome profile, and select **Save & Open**. For example, you can open a personal Codex account in one Chrome profile and a work account in another. Each card keeps its own link, even when two accounts share an email address.
-
-Use **⋮ → Browser settings** to edit the URL, choose **Ask every time** for Chrome, or reset the link. Quota follows updates to the suggested page until you save a custom URL. Browser settings stay on this device and are excluded from JSON exports. Removing an account clears its settings.
-
-The website uses the session already active in the selected Chrome profile. If the profile disappears, Quota asks you to choose another. **Reauthenticate** for Codex, Claude Code, and Grok opens the provider’s sign-in page using your browser preference and checks the account before saving new credentials.
-
-### Settings
-
-![Settings page](screenshots/settings_page.png)
-
-Under **Settings → Appearance → Startup window size**, enter a width and height in logical pixels or select **Use current size** after resizing the window. Press Enter or leave a field to save it. Escape cancels an edit. The reset button restores the app default.
-
-The size takes effect after **Quit Quota** and a new launch. Restoring from the tray keeps the current size. If the saved size is too large for a display, Quota fits the window to the available space and keeps your preference for larger displays.
-
-## Features
-
-- Dashboard for connected accounts
-- Ordering of providers in Settings
-- Accounts pinned to the dashboard by default
-- Toggle provider visibility without disconnection of accounts
-- Dashboard Layouts: Default, Compact, List
-- List-mode account actions stay anchored to the far-right edge
-- Theme Modes: System, Dark, Light
-- Show usage as Remaining or Used: one setting for every usage bar, percentage, and tray line
-- Safe JSON Export for account summaries
-- Opt-in auto refresh with a separate interval for each account
-- System tray with compact usage for every connected account, background refresh, and click-to-restore behavior
-- Opt-in desktop notifications when a quota drops below a configurable threshold
-- Account pages with refresh, pin and remove buttons
-- Codex cards show each plan's actual usage windows and the number of available limit resets when reported
-- Clear Codex, Claude Code, and Grok reauthentication prompts when saved authorization expires
-- Antigravity AI credit display when credits are available
-- Tauri desktop shell
-- Separate VS Code/OpenVSX extension scaffold in `quota-vscode/`
-
-## Installation
-
-Download the latest desktop release, [Quota v1.7.1](https://github.com/pinkpixel-dev/quota/releases/tag/v1.7.1), for your platform.
-
-Or install from source:
-
-```bash
-git clone https://github.com/pinkpixel-dev/quota.git
-cd quota
-npm install
+```sh
 npm run tauri dev
 ```
 
-On this Ubuntu machine, install and update the desktop app from a locally built `.deb`. The steps are in [LOCAL_INSTALL.md](./LOCAL_INSTALL.md).
+Run individual checks with `npm test`, `npm run typecheck` and `cargo test --locked --manifest-path src-tauri/Cargo.toml`.
 
-## VS Code Extension
-
-The Quota VSIX is located in `quota-vscode/`. It is a separate TypeScript extension package with a small status bar button, optional configured quota percentages, and a compact webview panel for enabled providers. See the VSIX [README.md](https://github.com/pinkpixel-dev/quota/blob/main/quota-vscode/README.md) for details.
-
-### Extension Installation Options
-
-1. Install from within VSCode, Antigravity or Kiro through the marketplace
-
-2. Download and install from VSIX
-
-- [Open VSX Registry](https://open-vsx.org/extension/pinkpixel/quota-ai-usage-tracker/)
-
-- [GitHub v1.0.5](https://github.com/pinkpixel-dev/quota/blob/main/quota-vscode/versions/quota-ai-usage-tracker-1.0.5.vsix) (latest published VSIX; `v1.2.0` is prepared locally)
-
-Once the .vsix file is downloaded, open your ide (VSCode, Antigravity, Kiro), press F1, and type in "Extensions: Install from VSIX".
-
-If Codex, Claude Code, or Grok authorization expires, Quota keeps the account and its last safe quota data visible. Use the Reauthenticate action in the desktop account card or extension panel to renew access without disconnecting the account first.
-
-## OpenCode Go
-
-OpenCode Go doesn't have a sign-in flow for other apps, so you connect it with your Go API key instead. Grab the key from the [OpenCode console](https://opencode.ai/auth), then:
-
-- **Desktop:** open Integrations, click **Add key** on the OpenCode Go row, and paste it in. The name field is optional. Leave it blank and the account shows up as the last four characters of the key.
-- **VS Code:** run `Quota: Connect OpenCode Go` and paste the key when it asks.
-
-Quota checks the key before saving it, then shows your 5-hour, weekly, and monthly usage as percentages, the same numbers the OpenCode console shows. Usage comes from an endpoint OpenCode doesn't document yet, so if they change it, this provider might need a quick update.
-
-`quota-cli` doesn't need the key. It reads the OpenCode console's own sign-in, so run `npx @opencode/console login` once and the CLI picks it up.
-
-## Quota CLI
-
-`quota-cli` is a separate Rust binary that prints the same usage numbers in your terminal. It reads each provider's credentials from wherever that provider's own CLI already stored them, so there's no sign-in step and no account to connect. It doesn't need the desktop app installed or running.
-
-```bash
-cargo install quota-cli
-```
-
-Kiro's credentials live in a SQLite database that's compiled from bundled C source, so the build needs a working C compiler. If you'd rather not build anything, prebuilt binaries for Linux and Windows are attached to the `quota-cli-v*` [releases](https://github.com/pinkpixel-dev/quota/releases). Download the archive for your platform, unpack it, and put `quota-cli` somewhere on your `PATH`.
-
-Then:
-
-```bash
-quota-cli usage
-```
-
-```text
-claude       5h 98% left (resets in 4h 58m) · Wk 35% left (resets in 3d 9h)
-codex        5h 100% left (resets in 4h 59m) · Wk 95% left (resets in 4d 6h)
-cursor       Plan 100% left (resets in 8d 3h)
-antigravity  5h 100% left (resets in 4h 59m) · Wk 97% left (resets in 6d 17h) · Claude/GPT 5h 100% left · Claude/GPT Wk 100% left · Argon Wk 100% left
-grok         no credit allocation
-kiro         Credits 100% left · Bonus 100% left
-```
-
-Percentages are what you have left. Reset times show when a provider reports one. Anything you're not signed into says so instead of showing a number. Add `--json` for scripting.
-
-Antigravity reports two shared pools, not per-model quotas: **Gemini** and **Claude/GPT** (Claude Opus, Claude Sonnet, and GPT-OSS share it). The Gemini pair keeps the `5h` / `Wk` labels, the other pool is `Claude/GPT 5h` / `Claude/GPT Wk`, and the separate `Gemini 4 Argon` allowance appears as `Argon Wk` when the account has it. All of it comes from the quota summary Quota already reads, so there is no extra request or subprocess, and renamed bucket ids are routed by group name plus the window field.
-
-It covers Claude, Codex, Cursor, Antigravity, Grok, Kiro, Kimi Code, and OpenCode Go. GitHub Copilot isn't in the CLI yet, but the desktop app and the VS Code extension cover it. Every reader is strictly read-only: nothing is refreshed, rewritten, or rotated, because those tokens back your own agent sessions.
-
-See [`quota-cli/README.md`](quota-cli/README.md) for the full command reference and where each provider's credentials come from. The shared provider logic is published separately as [`quota-core`](https://crates.io/crates/quota-core).
-
-## Herdr Plugin
-
-If you use Herdr, `herdr-plugin/` shows your AI usage right in the sidebar, next to the panes and workspaces where you're using it. Each pane shows the numbers for the agent it's actually running, so a Claude pane and a Codex pane each show their own.
-
-The plugin is a thin wrapper around `quota-cli`, so install that first, then:
-
-```bash
-herdr plugin install pinkpixel-dev/quota/herdr-plugin
-```
-
-See [`herdr-plugin/README.md`](herdr-plugin/README.md) for setup and troubleshooting.
-
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
+The React interface lives in `src/`. [Provider descriptions](src/data/providers.ts) supply the dashboard, integrations, account pages and browser defaults. [The Tauri project](src-tauri/) contains both providers, account storage, refresh logic and Linux desktop integration.
 
 ## License
 
-Quota is licensed under Apache-2.0.
-
-Made with 💖 by Pink Pixel.
+Based on [Quota by Pink Pixel](https://github.com/pinkpixel-dev/quota). Licensed under [Apache-2.0](LICENSE).

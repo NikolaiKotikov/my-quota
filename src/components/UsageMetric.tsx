@@ -1,5 +1,4 @@
 import { createContext, useContext } from 'react';
-import type { ReactNode } from 'react';
 import {
   DEFAULT_USAGE_DISPLAY_MODE,
   LOW_REMAINING_PERCENT,
@@ -17,25 +16,21 @@ interface UsageMetricProps {
   usedPercent?: number | null;
   /** Replaces the percent text, for rows that read better as counts or dollars. */
   value?: string;
-  /** Unlimited on this plan: a full bar when showing remaining, an empty one when showing used. */
-  included?: boolean;
-  meta?: ReactNode[];
-  emphasized?: boolean;
+  meta?: string;
   inactive?: boolean;
   hideBar?: boolean;
 }
 
 export function UsageMetric({
-  label, usedPercent, value, included = false, meta = [], emphasized = false, inactive = false, hideBar = false,
+  label, usedPercent, value, meta, inactive = false, hideBar = false,
 }: UsageMetricProps) {
   const mode = useContext(UsageDisplayContext);
-  const used = included ? 0 : usedPercent == null ? null : clampPercent(usedPercent);
+  const used = usedPercent == null ? null : clampPercent(usedPercent);
   const shown = used == null ? null : displayPercentFromUsed(used, mode);
-  const low = !included && used != null && 100 - used <= LOW_REMAINING_PERCENT;
-  const text = value ?? (included ? 'Included' : shown == null ? '-' : `${shown}% ${usageSuffix(mode)}`);
+  const low = used != null && 100 - used <= LOW_REMAINING_PERCENT;
+  const text = value ?? (shown == null ? '-' : `${shown}% ${usageSuffix(mode)}`);
   const classes = [
     'usage-metric',
-    emphasized ? 'usage-metric--emphasized' : '',
     low ? 'usage-metric--remaining-low' : '',
     inactive ? 'usage-metric--inactive' : '',
   ].filter(Boolean).join(' ');
@@ -51,15 +46,7 @@ export function UsageMetric({
           <span style={{ width: `${shown ?? 0}%` }} />
         </div>
       )}
-      {meta.map((line, index) => (
-        <div key={index} className="usage-metric__meta">{line}</div>
-      ))}
+      {meta && <div className="usage-metric__meta">{meta}</div>}
     </div>
   );
-}
-
-/** Percent used out of a total, or null when there is no total to measure against. */
-export function usedPercentOf(used: number | null | undefined, total: number | null | undefined): number | null {
-  if (used == null || total == null || total <= 0) return null;
-  return (used / total) * 100;
 }
