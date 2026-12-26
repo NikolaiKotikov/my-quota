@@ -890,7 +890,7 @@ code {
 
 .account-spinner {
   display: block;
-  animation: spin 850ms linear infinite;
+  animation: var(--account-spinner-name, spin) 850ms linear infinite;
 }
 
 @keyframes spin {
@@ -898,8 +898,8 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .account-spinner {
-    animation: none;
+  :root {
+    --account-spinner-name: none;
   }
 }
 

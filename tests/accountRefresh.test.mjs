@@ -19,6 +19,17 @@ const viewAll = '.provider-section__actions [aria-label="View all accounts"]';
 const dashboard = '.page-header [aria-label="Dashboard"]';
 const settings = '.page-header [aria-label="Settings"]';
 const bulk = '.page-header [aria-label="Refresh all accounts"]';
+const sectionRefresh = '.provider-section__actions [aria-label="Refresh Codex accounts"]';
+
+function assertRefreshingHeader(selector) {
+  const expected = selector && document.querySelector(selector);
+  if (selector) assert.ok(expected, selector);
+  for (const button of document.querySelectorAll('.header-button')) {
+    const label = button.getAttribute('aria-label');
+    assert.equal(!!button.querySelector('svg.account-spinner'), button === expected, label);
+    assert.equal(button.getAttribute('aria-busy') === 'true', button === expected, label);
+  }
+}
 
 test('absolute deadlines use seconds or milliseconds, prefer a newer attempt, and pause when required', () => {
   const ms = 1_798_000_000_000;
@@ -54,6 +65,7 @@ test('legacy preferences reset once, all supported accounts start pinned, cached
   assert.equal(document.querySelectorAll(refresh).length, 3);
   assert.ok(find(refresh).disabled);
   assert.ok(find(refresh + ' .account-spinner'));
+  assertRefreshingHeader(null);
   assert.equal(find(refresh).textContent, '');
   assert.equal(find('[aria-label^="Remove"], .usage-card__pin'), null);
   assert.equal(window.localStorage.getItem('quota.autoRefreshEnabled'), null);
@@ -207,6 +219,7 @@ test('concurrent requests are per account, bulk refresh skips in-flight cards an
   assert.ok(find(refresh).disabled);
   assert.ok(!document.querySelectorAll(refresh)[1].disabled);
   await click(bulk);
+  assertRefreshingHeader(null);
   await tick(40_000);
   await act(() => emit('tray-refresh-requested'));
   assert.deepEqual(calls, ['a', 'b', 'b', 'b']);
@@ -217,6 +230,84 @@ test('concurrent requests are per account, bulk refresh skips in-flight cards an
   assert.equal(calls.length, 4);
   await tick(1);
   assert.equal(calls.at(-1), 'a');
+});
+
+test('card, scheduled and tray refreshes spin the card without activating headers', async (t) => {
+  const responses = { list_codex_accounts: list(codex('a')) };
+  const { click, tick, find } = await mount(t, responses, win => prefs(win, { a: enabled }));
+  for (const start of [() => click(refresh), () => tick(30_000), () => act(() => emit('tray-refresh-requested'))]) {
+    const request = Promise.withResolvers();
+    responses.refresh_codex_account = () => request.promise;
+    await start();
+    assert.ok(find(refresh + ' .account-spinner'));
+    assertRefreshingHeader(null);
+    await act(() => request.resolve(codex('a')));
+    assert.ok(!find('.account-spinner'));
+  }
+});
+
+test('motion changes during a refresh keep the header and card busy', async (t) => {
+  const request = Promise.withResolvers();
+  const responses = { list_codex_accounts: list(codex('a')) };
+  const { click, find } = await mount(t, responses);
+  responses.refresh_codex_account = () => request.promise;
+  await click(bulk);
+  for (const [motion, animation] of [['reduce', 'none'], ['no-preference', 'spin']]) {
+    window.happyDOM.settings.device.prefersReducedMotion = motion;
+    // happy-dom checks media queries on resize.
+    await act(() => window.dispatchEvent(new window.Event('resize')));
+    assert.equal(document.documentElement.style.getPropertyValue('--account-spinner-name'), animation);
+    assertRefreshingHeader(bulk);
+    assert.equal(find(refresh).getAttribute('aria-busy'), 'true');
+  }
+  await act(() => request.resolve(codex('a')));
+});
+
+test('section and accounts page keep their own refresh progress across navigation', async (t) => {
+  const sectionRequest = Promise.withResolvers();
+  const pageRequest = Promise.withResolvers();
+  const responses = { list_codex_accounts: list(codex('a'), codex('b')) };
+  const { click, find } = await mount(t, responses);
+  responses.refresh_codex_account = ({ accountId }) => accountId === 'a' ? sectionRequest.promise : codex('b');
+  await click(sectionRefresh);
+  assertRefreshingHeader(sectionRefresh);
+  assert.equal(find(sectionRefresh).disabled, false);
+  await click(viewAll);
+  assertRefreshingHeader(null);
+  assert.ok(find(refresh + ' .account-spinner'));
+
+  responses.refresh_codex_account = () => pageRequest.promise;
+  await click(bulk);
+  assertRefreshingHeader(bulk);
+  assert.equal(document.querySelectorAll(refresh + ' .account-spinner').length, 2);
+  await click(dashboard);
+  assertRefreshingHeader(sectionRefresh);
+  await act(() => sectionRequest.resolve(codex('a')));
+  assertRefreshingHeader(null);
+  await click(viewAll);
+  assertRefreshingHeader(bulk);
+  await act(() => pageRequest.reject(new Error('Offline')));
+  assertRefreshingHeader(null);
+  assert.ok(!find('.account-spinner'));
+});
+
+test('Dashboard keeps spinning until both overlapping bulk refreshes finish', async (t) => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const responses = { list_codex_accounts: list(codex('a')), list_claude_accounts: list(codex('b')) };
+  const { click, find, commands } = await mount(t, responses);
+  responses.refresh_codex_account = () => first.promise;
+  await click(bulk);
+  assertRefreshingHeader(bulk);
+  assert.equal(find(bulk).disabled, false);
+  responses.refresh_claude_account = () => second.promise;
+  await click(bulk);
+  assert.equal(find(bulk).disabled, true);
+  assert.equal(commands.filter(cmd => cmd === 'refresh_codex_account').length, 2); // Startup and first click.
+  await act(() => second.resolve(codex('b')));
+  assertRefreshingHeader(bulk);
+  await act(() => first.resolve(codex('a')));
+  assertRefreshingHeader(null);
 });
 
 test('manual card, section, dashboard and tray refresh restart the interval including unpinned accounts in bulk', async (t) => {

@@ -1,22 +1,25 @@
 import { clsx } from 'clsx';
 import { Grid2X2, Plus, RefreshCcw, Settings, type LucideIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import type { HeaderRefresh } from '../data/useHeaderRefresh';
 import { AccountLoadWarning, type ProviderLoadState } from './AccountLoading';
 
 interface HeaderButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
   icon: LucideIcon;
+  refreshing?: boolean;
 }
 
-export function HeaderButton({ label, icon: Icon, className, ...props }: HeaderButtonProps) {
+export function HeaderButton({ label, icon: Icon, className, refreshing, ...props }: HeaderButtonProps) {
   return (
     <button
       type="button"
       className={clsx('header-button', className)}
       aria-label={label}
+      aria-busy={refreshing}
       {...props}
     >
-      <Icon size={17} aria-hidden="true" />
+      <Icon size={17} className={refreshing ? 'account-spinner' : undefined} aria-hidden="true" />
     </button>
   );
 }
@@ -25,8 +28,7 @@ interface PageLayoutProps {
   title: string;
   onDashboard?: () => void;
   onSettings?: () => void;
-  onRefreshAll?: () => void;
-  refreshDisabled?: boolean;
+  refresh?: HeaderRefresh;
   onOpenIntegrations?: () => void;
   contentClassName?: string;
   contentRef?: Ref<HTMLDivElement>;
@@ -34,16 +36,14 @@ interface PageLayoutProps {
 }
 
 export function PageLayout({
-  title, onDashboard, onSettings, onRefreshAll, refreshDisabled, onOpenIntegrations,
+  title, onDashboard, onSettings, refresh, onOpenIntegrations,
   contentClassName, contentRef, children,
 }: PageLayoutProps) {
   return (
     <>
       <header className="page-header">
         <h1>{title}</h1>
-        {onRefreshAll && (
-          <HeaderButton label="Refresh all accounts" icon={RefreshCcw} onClick={onRefreshAll} disabled={refreshDisabled} />
-        )}
+        {refresh && <HeaderButton label="Refresh all accounts" icon={RefreshCcw} {...refresh} />}
         {onOpenIntegrations && (
           <HeaderButton label="Add account" icon={Plus} className="button-primary" onClick={onOpenIntegrations} />
         )}
@@ -62,11 +62,10 @@ interface AccountsPageLayoutProps {
   providerKey: string;
   loadState: ProviderLoadState;
   accountCount: number;
-  busy: boolean;
+  refresh: HeaderRefresh;
   error: string | null;
   onDashboard: () => void;
   onSettings: () => void;
-  onRefreshAll: () => void;
   onOpenIntegrations: () => void;
   children: ReactNode;
 }
@@ -76,11 +75,10 @@ export function AccountsPageLayout({
   providerKey,
   loadState,
   accountCount,
-  busy,
+  refresh,
   error,
   onDashboard,
   onSettings,
-  onRefreshAll,
   onOpenIntegrations,
   children,
 }: AccountsPageLayoutProps) {
@@ -89,8 +87,7 @@ export function AccountsPageLayout({
       title={`${provider} Accounts`}
       onDashboard={onDashboard}
       onSettings={onSettings}
-      onRefreshAll={onRefreshAll}
-      refreshDisabled={busy || accountCount === 0}
+      refresh={refresh}
       onOpenIntegrations={onOpenIntegrations}
     >
       {loadState.loadError && <AccountLoadWarning failures={[{ name: provider, provider: loadState }]} />}

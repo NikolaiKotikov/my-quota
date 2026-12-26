@@ -117,9 +117,12 @@ test('an ordinary refresh keeps visible cards, including when the index read fai
   await click('.page-header [aria-label="Refresh all accounts"]');
   await tick(1000);
   assert.deepEqual(commands.slice(8), ['refresh_codex_account', 'list_codex_accounts']);
+  assert.ok(find('.page-header [aria-busy="true"] .account-spinner'));
+  assert.ok(!find('.provider-section .account-spinner'));
   assert.equal(find(spinner), null);
   assert.ok(find(card));
   await act(() => refresh.reject('Could not read account index'));
+  assert.ok(!find('.header-button .account-spinner'));
   assert.ok(find(card));
   assert.ok(find(warning));
 });

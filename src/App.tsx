@@ -119,6 +119,7 @@ import {
 } from './data/opencodeGo';
 import type { AccountStatus } from './data/accountList';
 import type { QuotaAccount } from './data/accountRefresh';
+import { useHeaderRefresh, type HeaderRefresh } from './data/useHeaderRefresh';
 import { useNavigation } from './data/useNavigation';
 import { useRefreshSchedule } from './data/useRefreshSchedule';
 import { useProviderAccounts } from './data/useProviderAccounts';
@@ -367,6 +368,18 @@ export function App() {
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
   }, [themeMode]);
+
+  useEffect(() => {
+    // WebKitGTK can emit a motion change without reapplying the CSS media query.
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const style = document.documentElement.style;
+    const update = () => style.setProperty('--account-spinner-name', motion.matches ? 'none' : 'spin');
+    motion.addEventListener('change', update);
+    return () => {
+      motion.removeEventListener('change', update);
+      style.removeProperty('--account-spinner-name');
+    };
+  }, []);
 
   useEffect(() => {
     storeUsageDisplayMode(usageDisplayMode);
@@ -847,10 +860,16 @@ export function App() {
 
   useRefreshSchedule(loading, providerList);
 
+  async function refreshAllAccounts() {
+    await Promise.all(refreshable.map((provider) => provider.refreshAll()));
+  }
+
+  const dashboardRefresh = useHeaderRefresh(refreshAllAccounts, refreshable.length === 0);
+
   useEffect(() => {
     trayRefreshRef.current = async () => {
       if (loading) return;
-      await Promise.all(refreshable.map((provider) => provider.refreshAll()));
+      await refreshAllAccounts();
     };
   });
 
@@ -964,8 +983,7 @@ export function App() {
           <DashboardView
             loading={loading}
             failures={failures}
-            onRefreshAll={() => refreshable.forEach((provider) => void provider.refreshAll())}
-            refreshDisabled={refreshable.length === 0}
+            refresh={dashboardRefresh}
             providerOrder={connectedProviderOrder}
             hiddenProviders={hiddenProviders}
             providers={providers}
@@ -1263,9 +1281,8 @@ interface ProviderSectionProps {
   title: string;
   order: number;
   collapsed: boolean;
-  refreshDisabled: boolean;
+  refresh: HeaderRefresh;
   onToggleCollapsed: () => void;
-  onRefresh: () => void;
   onViewAllAccounts: () => void;
   children: ReactNode;
 }
@@ -1277,9 +1294,8 @@ function ProviderSection({
   title,
   order,
   collapsed,
-  refreshDisabled,
+  refresh,
   onToggleCollapsed,
-  onRefresh,
   onViewAllAccounts,
   children,
 }: ProviderSectionProps) {
@@ -1298,7 +1314,7 @@ function ProviderSection({
           {title}
         </h2>
         <div className="provider-section__actions">
-          <HeaderButton label={`Refresh ${title} accounts`} icon={RefreshCcw} onClick={onRefresh} disabled={refreshDisabled} />
+          <HeaderButton label={`Refresh ${title} accounts`} icon={RefreshCcw} {...refresh} />
           <HeaderButton label="View all accounts" icon={Users} onClick={onViewAllAccounts} />
           <HeaderButton
             label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
@@ -1321,8 +1337,8 @@ function ProviderSection({
 
 interface ProviderView extends ProviderLoadState {
   accounts: QuotaAccount[];
-  refreshDisabled: boolean;
-  refreshAll: () => Promise<void>;
+  sectionRefresh: HeaderRefresh;
+  accountsRefresh: HeaderRefresh;
   error: string | null;
 }
 
@@ -1331,8 +1347,7 @@ interface DashboardViewProps {
   onSettings: () => void;
   loading: boolean;
   failures: AccountLoadFailure[];
-  onRefreshAll: () => void;
-  refreshDisabled: boolean;
+  refresh: HeaderRefresh;
   providerOrder: ProviderKey[];
   hiddenProviders: Set<ProviderKey>;
   providers: Record<ProviderKey, ProviderView>;
@@ -1343,7 +1358,7 @@ interface DashboardViewProps {
 
 function DashboardView({
   contentRef, onSettings,
-  loading, failures, onRefreshAll, refreshDisabled, providerOrder, hiddenProviders,
+  loading, failures, refresh, providerOrder, hiddenProviders,
   providers, renderCards, onOpenIntegrations, onOpenAccounts,
 }: DashboardViewProps) {
   const showSpinner = useStartupSpinner(loading);
@@ -1374,8 +1389,7 @@ function DashboardView({
       contentClassName={`dashboard-view${waiting ? ' dashboard-view--loading' : ''}`}
       contentRef={contentRef}
       onSettings={onSettings}
-      onRefreshAll={onRefreshAll}
-      refreshDisabled={waiting || refreshDisabled}
+      refresh={{ ...refresh, disabled: waiting || refresh.disabled }}
       onOpenIntegrations={onOpenIntegrations}
     >
       {PROVIDERS.map(({ key }) => providers[key].error && (
@@ -1413,9 +1427,8 @@ function DashboardView({
                 title={name}
                 order={providerOrder.indexOf(key)}
                 collapsed={collapsedProviders.has(key)}
-                refreshDisabled={provider.refreshDisabled}
+                refresh={provider.sectionRefresh}
                 onToggleCollapsed={() => toggleCollapsedProvider(key)}
-                onRefresh={provider.refreshAll}
                 onViewAllAccounts={() => onOpenAccounts(key)}
               >
                 {cards.length ? cards : <p className="dashboard-grid__empty">No pinned accounts</p>}
@@ -1459,11 +1472,10 @@ function ProviderAccountsView({
       loadState={provider}
       provider={name}
       accountCount={provider.accounts.length}
-      busy={provider.refreshDisabled}
+      refresh={provider.accountsRefresh}
       error={provider.error}
       onDashboard={onDashboard}
       onSettings={onSettings}
-      onRefreshAll={provider.refreshAll}
       onOpenIntegrations={onOpenIntegrations}
     >
       {provider.accounts.length === 0 ? (

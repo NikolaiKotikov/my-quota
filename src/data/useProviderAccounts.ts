@@ -6,6 +6,7 @@ import {
 } from './accountRefresh';
 import type { TrayProviderKey } from './trayRows';
 import { defaultAccountUrl, type AccountBrowserSettings } from './browserLink';
+import { useHeaderRefresh } from './useHeaderRefresh';
 
 interface ProviderSnapshot<T> {
   accounts: T[];
@@ -198,12 +199,16 @@ export function useProviderAccounts<T extends QuotaAccount>(
     };
   }
 
+  const refreshDisabled = working || !accounts.some((a) => canRefresh(a) && !refreshing.has(a.id));
+  const sectionRefresh = useHeaderRefresh(refreshAll, refreshDisabled);
+  const accountsRefresh = useHeaderRefresh(refreshAll, refreshDisabled);
+
   return {
     accounts, setAccounts, busy, setBusy, error, setError,
     loading: source === 'pending',
     loadError, retrying,
     retry: async () => { await read('retry'); },
-    refreshDisabled: working || !accounts.some((a) => canRefresh(a) && !refreshing.has(a.id)),
+    refreshDisabled, sectionRefresh, accountsRefresh,
     refreshAll, refreshOne, runDue, cardActions, browserSettings,
   };
 }
