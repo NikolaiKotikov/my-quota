@@ -30,6 +30,7 @@ src-tauri/gen/
 .claude/
 .codex
 AGENTS.md
+!/AGENTS.md
 CLAUDE.md
 
 # Other
