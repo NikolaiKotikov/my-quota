@@ -1,3 +1,4 @@
+use crate::startup_window::AppearanceReady;
 use serde::Deserialize;
 use std::sync::Mutex;
 use tauri::{
@@ -114,6 +115,11 @@ pub fn update_tray_menu(
 }
 
 pub(crate) fn show_main_window(app: &AppHandle) {
+    // A second launch or tray click can arrive before the initial show.
+    // Startup will already open and focus the window once its background is ready.
+    if app.try_state::<AppearanceReady>().is_none() {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();

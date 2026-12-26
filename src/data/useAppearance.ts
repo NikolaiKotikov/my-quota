@@ -6,7 +6,8 @@ import { readStoredUsageDisplayMode, storeUsageDisplayMode } from './usageDispla
 export type ThemeMode = 'system' | 'dark' | 'light';
 export const THEME_MODES: ThemeMode[] = ['system', 'dark', 'light'];
 export const MIN_BACKGROUND_OPACITY = 70;
-export const DEFAULT_BACKGROUND_OPACITY = 100;
+export const MAX_BACKGROUND_OPACITY = 100;
+export const DEFAULT_BACKGROUND_OPACITY = MAX_BACKGROUND_OPACITY;
 const THEME_MODE_KEY = 'quota.themeMode';
 const BACKGROUND_OPACITY_KEY = 'quota.backgroundOpacity';
 
@@ -15,7 +16,7 @@ function readStoredBackgroundOpacity() {
     const stored = window.localStorage.getItem(BACKGROUND_OPACITY_KEY);
     const value = Number(stored);
     if (String(value) === stored && Number.isInteger(value) &&
-        value >= MIN_BACKGROUND_OPACITY && value <= DEFAULT_BACKGROUND_OPACITY) {
+        value >= MIN_BACKGROUND_OPACITY && value <= MAX_BACKGROUND_OPACITY) {
       return value;
     }
   } catch {
@@ -74,7 +75,7 @@ export function useAppearance() {
   const [preferredOpacity, setBackgroundOpacity] = useState(readStoredBackgroundOpacity);
   const [opacitySupported, setOpacitySupported] = useState<boolean>();
   const appearanceReady = opacitySupported !== undefined;
-  const backgroundOpacity = opacitySupported ? preferredOpacity : DEFAULT_BACKGROUND_OPACITY;
+  const backgroundOpacity = opacitySupported ? preferredOpacity : MAX_BACKGROUND_OPACITY;
   const [usageDisplayMode, setUsageDisplayMode] = useState(readStoredUsageDisplayMode);
 
   useEffect(clearRetiredPreferences, []);

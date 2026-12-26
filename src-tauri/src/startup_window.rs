@@ -8,6 +8,8 @@ use tauri::{
 type Size = LogicalSize<u32>;
 const FILE_NAME: &str = "startup-window-size.json";
 
+pub(crate) struct AppearanceReady;
+
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Limits {
@@ -224,6 +226,7 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         if let Ok(color) = serde_json::from_str::<String>(event.payload()) {
             paint_startup_background(main, color);
         }
+        window.manage(AppearanceReady);
         let _ = window.show();
     });
     Ok(())

@@ -7,6 +7,7 @@ import { UsageDisplayControl } from '../components/UsageDisplayControl';
 import { PROVIDERS } from '../data/providers';
 import {
   DEFAULT_BACKGROUND_OPACITY,
+  MAX_BACKGROUND_OPACITY,
   MIN_BACKGROUND_OPACITY,
   storeBackgroundOpacity,
   THEME_MODES,
@@ -53,7 +54,7 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
                 id="background-opacity"
                 type="range"
                 min={MIN_BACKGROUND_OPACITY}
-                max={DEFAULT_BACKGROUND_OPACITY}
+                max={MAX_BACKGROUND_OPACITY}
                 step={1}
                 value={appearance.backgroundOpacity}
                 disabled={!appearance.opacitySupported}
@@ -64,7 +65,7 @@ export function SettingsView({ onDashboard, loading, appearance, dashboard }: Se
               <output htmlFor="background-opacity">{appearance.backgroundOpacity}%</output>
               <button
                 type="button"
-                aria-label="Reset background opacity to 100%"
+                aria-label={`Reset background opacity to ${DEFAULT_BACKGROUND_OPACITY}%`}
                 disabled={!appearance.opacitySupported}
                 onClick={() => {
                   appearance.setBackgroundOpacity(DEFAULT_BACKGROUND_OPACITY);
