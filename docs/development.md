@@ -18,12 +18,14 @@ npm run tauri dev
 
 | Задача | С чего начать |
 | --- | --- |
-| Изменить экран или карточку | [App.tsx](../src/App.tsx) выбирает [страницу](../src/views/). Общая разметка и карточки лежат в [components](../src/components/), стили в [global.css](../src/styles/global.css). |
+| Изменить экран или карточку | [App.tsx](../src/App.tsx) выбирает [страницу](../src/views/). Разметка и карточки лежат в [components](../src/components/), общие стили в [global.css](../src/styles/global.css). |
+| Изменить отображение лимитов | [UsageMetric](../src/components/UsageMetric.tsx) показывает значение и полосу на карточке. Карточки и [строки трея](../src/data/trayRows.ts) используют общую логику для [периодов Codex](../src/data/codexQuota.ts) и [расходов On-Demand в Cursor](../src/data/cursorQuota.ts). |
 | Найти обработчик команды | Имена и настройки провайдеров заданы в [providers.ts](../src/data/providers.ts). Вызовы из [codex.ts](../src/data/codex.ts) и [cursor.ts](../src/data/cursor.ts) зарегистрированы в [lib.rs](../src-tauri/src/lib.rs). |
 | Проверить подключение и хранение | [useConnection](../src/data/useConnection.ts) управляет входом и импортом. [codex.rs](../src-tauri/src/codex.rs) и [cursor.rs](../src-tauri/src/cursor.rs) формируют сводки для интерфейса. [accounts.rs](../src-tauri/src/accounts.rs) читает индексы и считает ошибки чтения. |
 | Разобрать обновление лимитов | [useProviderAccounts](../src/data/useProviderAccounts.ts) хранит данные аккаунтов и предотвращает одновременные запросы к одному аккаунту. [useRefreshSchedule](../src/data/useRefreshSchedule.ts) выбирает ближайшее время обновления и ставит [таймер в Rust](../src-tauri/src/refresh_alarm.rs). |
 | Изменить системный трей | [useTray](../src/data/useTray.ts) передаёт строки меню в [tray.rs](../src-tauri/src/tray.rs). Обратное событие `tray-refresh-requested` запускает общее обновление. |
 | Настроить запуск и окно | Элементы управления находятся в [SettingsView](../src/views/SettingsView.tsx). В Rust за них отвечают [автозапуск](../src-tauri/src/autostart.rs), [размер и показ окна](../src-tauri/src/startup_window.rs) и [прозрачность](../src-tauri/src/window_opacity.rs). |
+| Разобрать переключение сборок | [BuildsView](../src/views/BuildsView.tsx) и [builds.css](../src/styles/builds.css) отвечают за экран **Builds**. [builds.ts](../src/data/builds.ts) вызывает [команды Rust](../src-tauri/src/builds/mod.rs). [catalog.rs](../src-tauri/src/builds/catalog.rs) хранит и проверяет пакеты, [supervisor.rs](../src-tauri/src/builds/supervisor.rs) управляет установкой, перезапуском и восстановлением. |
 
 ## Проверки
 
@@ -42,7 +44,7 @@ npm run tauri dev
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib tray::tests::click_through -- --ignored
 ```
 
-Для [сборки и проверки пакета](../LOCAL_INSTALL.md#сборка) используйте `npm run build:release`. [Скрипт сборки](../scripts/build-release.mjs) сверяет версии в [package.json](../package.json), [Cargo.toml](../src-tauri/Cargo.toml) и [tauri.conf.json](../src-tauri/tauri.conf.json).
+Для [сборки и проверки пакета](../LOCAL_INSTALL.md#сборка) используйте `npm run build:release`. [Скрипт сборки](../scripts/build-release.mjs) сверяет версии в [package.json](../package.json), [Cargo.toml](../src-tauri/Cargo.toml) и [tauri.conf.json](../src-tauri/tauri.conf.json), передаёт данные сборки в Rust через `QUOTA_BUILD_INFO` и регистрирует проверенный пакет в локальном каталоге. При обычном запуске `npm run tauri dev` экран **Builds** скрыт. Для ручной проверки откройте установленное приложение.
 
 При [переключении между сборками](../LOCAL_INSTALL.md#как-проверить-сборки-из-разных-веток) Quota различает пакеты по уникальному ID. Имя ветки не меняет версию пакета Debian. Если после изменения формата аккаунтов или настроек прежняя сборка больше не сможет прочитать данные, увеличьте `dataFormat` в [build-info.mjs](../scripts/build-info.mjs). Quota блокирует переключение между сборками с разными значениями `dataFormat`.
 

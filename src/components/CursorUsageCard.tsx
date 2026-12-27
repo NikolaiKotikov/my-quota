@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { getCursorPlanBadge, type CursorAccountSummary } from '../data/cursor';
+import { getCursorOnDemand } from '../data/cursorQuota';
 import { PROVIDERS } from '../data/providers';
 import { UsageCardHeader, type UsageCardActions } from './UsageCardHeader';
 import { UsageMetric } from './UsageMetric';
@@ -10,18 +11,7 @@ interface CursorUsageCardProps extends UsageCardActions {
 
 export function CursorUsageCard({ account, ...actions }: CursorUsageCardProps) {
   const resetText = useMemo(() => formatCursorResetDate(account.billingCycleEnd), [account.billingCycleEnd]);
-
-  const totalPercent = account.totalPercent ?? 0;
-  const autoPercent = account.autoPercent ?? 0;
-  const apiPercent = account.apiPercent ?? 0;
-
-  const onDemandText = account.onDemandEnabled
-    ? `$${(account.onDemandUsed ?? 0).toFixed(2)}${account.onDemandLimit != null ? ` / $${account.onDemandLimit.toFixed(2)}` : ''}`
-    : 'Disabled';
-
-  const onDemandPercent = (account.onDemandEnabled && account.onDemandLimit && account.onDemandLimit > 0)
-    ? Math.round(((account.onDemandUsed ?? 0) / account.onDemandLimit) * 100)
-    : 0;
+  const onDemand = getCursorOnDemand(account);
 
   return (
     <article className="usage-card">
@@ -33,15 +23,10 @@ export function CursorUsageCard({ account, ...actions }: CursorUsageCardProps) {
       />
 
       <div className="usage-card__rows">
-        <UsageMetric label="Total Usage" usedPercent={totalPercent} meta={resetText} />
-        <UsageMetric label="Auto + Composer" usedPercent={autoPercent} />
-        <UsageMetric label="API Usage" usedPercent={apiPercent} />
-        <UsageMetric
-          label="On-Demand"
-          usedPercent={onDemandPercent}
-          value={onDemandText}
-          inactive={!account.onDemandEnabled}
-        />
+        <UsageMetric label="Total Usage" usedPercent={account.totalPercent} meta={resetText} />
+        <UsageMetric label="Auto + Composer" usedPercent={account.autoPercent} />
+        <UsageMetric label="API Usage" usedPercent={account.apiPercent} />
+        <UsageMetric label="On-Demand" usedPercent={onDemand?.usedPercent} value={onDemand?.value} />
       </div>
 
       {account.quotaQueryLastError ? <p className="usage-card__error">{account.quotaQueryLastError}</p> : null}

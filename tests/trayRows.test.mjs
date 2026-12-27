@@ -81,6 +81,20 @@ test('clamps Cursor percentages and keeps on-demand amounts', () => {
   ]);
 });
 
+test('Cursor tray rows distinguish unknown spend from a reported zero', () => {
+  const accounts = emptyAccounts();
+  accounts.cursor.push(
+    { email: 'limit', onDemandEnabled: true, onDemandLimit: 10 },
+    { email: 'zero', totalPercent: 0, onDemandEnabled: true, onDemandUsed: 0, onDemandLimit: 10 },
+    { email: 'spend', onDemandUsed: 3.5 },
+  );
+  assert.deepEqual(buildTrayUsageRows(accounts, order, 'remaining'), [
+    'Cursor · limit · On-demand —/$10.00',
+    'Cursor · zero · Total 100% left · On-demand $0.00/$10.00',
+    'Cursor · spend · On-demand $3.50',
+  ]);
+});
+
 test('keeps connected accounts visible when usage has not loaded', () => {
   const accounts = emptyAccounts();
   accounts.cursor.push({ id: 'cursor-1', email: 'work@example.com' });

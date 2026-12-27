@@ -32,7 +32,6 @@ export function CodexUsageCard({ account, onReauthenticate, ...actions }: CodexU
             remaining={limit.remaining}
             resetAt={limit.resetAt}
             windowMinutes={limit.windowMinutes}
-            unavailable={limit.remaining == null}
           />
         ))}
         {showPlaceholder ? <p>No usage data yet</p> : null}
@@ -65,23 +64,19 @@ interface CodexMetricRowProps {
   remaining?: number | null;
   resetAt?: number | null;
   windowMinutes?: number | null;
-  unavailable?: boolean;
 }
 
-function CodexMetricRow({ label, remaining, resetAt, windowMinutes, unavailable }: CodexMetricRowProps) {
+function CodexMetricRow({ label, remaining, resetAt, windowMinutes }: CodexMetricRowProps) {
   const windowText = windowMinutes ? `${formatWindowMinutes(windowMinutes)} window` : 'Window unknown';
   const details = [
-    windowMinutes || !unavailable ? windowText : null,
-    resetAt || !unavailable ? formatResetLine(resetAt) : null,
+    windowMinutes || remaining != null ? windowText : null,
+    resetAt || remaining != null ? formatResetLine(resetAt) : null,
   ].filter(Boolean).join(' · ');
 
   return (
     <UsageMetric
       label={label}
       usedPercent={remaining == null ? null : 100 - remaining}
-      hideBar={unavailable}
-      inactive={unavailable}
-      value={unavailable ? '—' : undefined}
       meta={details}
     />
   );

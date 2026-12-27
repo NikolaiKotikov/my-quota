@@ -17,22 +17,18 @@ interface UsageMetricProps {
   /** Replaces the percent text, for rows that read better as counts or dollars. */
   value?: string;
   meta?: string;
-  inactive?: boolean;
-  hideBar?: boolean;
 }
 
-export function UsageMetric({
-  label, usedPercent, value, meta, inactive = false, hideBar = false,
-}: UsageMetricProps) {
+export function UsageMetric({ label, usedPercent, value, meta }: UsageMetricProps) {
   const mode = useContext(UsageDisplayContext);
   const used = usedPercent == null ? null : clampPercent(usedPercent);
   const shown = used == null ? null : displayPercentFromUsed(used, mode);
   const low = used != null && 100 - used <= LOW_REMAINING_PERCENT;
-  const text = value ?? (shown == null ? '-' : `${shown}% ${usageSuffix(mode)}`);
+  const text = value ?? (shown == null ? '—' : `${shown}% ${usageSuffix(mode)}`);
   const classes = [
     'usage-metric',
     low ? 'usage-metric--remaining-low' : '',
-    inactive ? 'usage-metric--inactive' : '',
+    shown == null ? 'usage-metric--inactive' : '',
   ].filter(Boolean).join(' ');
 
   return (
@@ -41,9 +37,9 @@ export function UsageMetric({
         <span>{label}</span>
         <strong>{text}</strong>
       </div>
-      {hideBar ? null : (
+      {shown != null && (
         <div className="usage-metric__bar" aria-hidden="true">
-          <span style={{ width: `${shown ?? 0}%` }} />
+          <span style={{ width: `${shown}%` }} />
         </div>
       )}
       {meta && <div className="usage-metric__meta">{meta}</div>}
